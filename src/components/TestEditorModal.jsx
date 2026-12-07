@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { createTest, updateTest, uploadFile, parsePdfToTest, parseAnswerKeyPdf } from '../api.js';
 import { QUESTION_TYPES, getQuestionTypeMeta, getPartGroups } from '../questionTypes.js';
-import { isGoogleDriveUrl, resolveAudioPlaybackUrl } from '../utils/media.js';
+import { isGoogleDriveUrl, resolveAudioPlaybackUrl, resolveImageUrl } from '../utils/media.js';
 
 function createBlankAnswerSheet(count = 13) {
   return Array.from({ length: count }, (_, i) => ({
@@ -249,6 +249,7 @@ export default function TestEditorModal({
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [parsingDirectAns, setParsingDirectAns] = useState(false);
   const [audioPreviewErr, setAudioPreviewErr] = useState('');
+  const [imagePreviewErrs, setImagePreviewErrs] = useState({});
 
   // Preserve drafted Task 1 / Task 2 content when switching Writing scope
   const writingTaskCacheRef = useRef({});
@@ -1328,19 +1329,50 @@ export default function TestEditorModal({
                       </div>
 
                       <div className="form-group">
-                        <label>Section Image (optional — displayed in the left pane)</label>
+                        <label>Section Image (optional — Upload image or paste Google Drive link)</label>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                           <label className="btn btn-outline btn-sm">
-                            <ImageIcon size={14} /> Upload Image (PNG/JPG/SVG)
+                            <ImageIcon size={14} /> {uploading ? 'Uploading...' : 'Upload Image'}
                             <input type="file" accept="image/*" hidden onChange={(e) => handleUploadPartImage(pIdx, e)} />
                           </label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            style={{ flex: 1, minWidth: 230, padding: '6px 10px', fontSize: 13 }}
+                            placeholder="Or paste Google Drive image link (0 MB storage)..."
+                            value={part.imageUrl || ''}
+                            onChange={(e) => {
+                              setImagePreviewErrs((prev) => ({ ...prev, [`part-${pIdx}`]: '' }));
+                              updatePart(pIdx, { imageUrl: e.target.value });
+                            }}
+                          />
                           {part.imageUrl && (
                             <button type="button" className="btn btn-danger-outline btn-sm" onClick={() => updatePart(pIdx, { imageUrl: '' })}>
-                              Remove Image
+                              Remove
                             </button>
                           )}
                         </div>
-                        {part.imageUrl && <img src={part.imageUrl} alt="Section" style={{ maxHeight: 160, marginTop: 8, borderRadius: 6, border: '1px solid #cbd5e1' }} />}
+                        {part.imageUrl && (
+                          <img
+                            src={resolveImageUrl(part.imageUrl)}
+                            alt="Section"
+                            style={{ maxHeight: 160, marginTop: 8, borderRadius: 6, border: '1px solid #cbd5e1', display: 'block' }}
+                            onLoad={() => setImagePreviewErrs((prev) => ({ ...prev, [`part-${pIdx}`]: '' }))}
+                            onError={() =>
+                              setImagePreviewErrs((prev) => ({
+                                ...prev,
+                                [`part-${pIdx}`]: isGoogleDriveUrl(part.imageUrl)
+                                  ? 'Unable to load Google Drive image. Set sharing to "Anyone with the link (Viewer)".'
+                                  : 'Unable to load this image URL.'
+                              }))
+                            }
+                          />
+                        )}
+                        {imagePreviewErrs[`part-${pIdx}`] && (
+                          <div className="badge badge-exam" style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6 }}>
+                            {imagePreviewErrs[`part-${pIdx}`]}
+                          </div>
+                        )}
                       </div>
 
                       {form.skill === 'listening' && (
@@ -1421,19 +1453,50 @@ export default function TestEditorModal({
                               </div>
 
                               <div className="form-group">
-                                <label>Group Image (optional — great for tables, flowcharts, gap-fill diagrams, maps)</label>
-                                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                                <label>Group Image (optional — Upload image or paste Google Drive link)</label>
+                                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                                   <label className="btn btn-outline btn-sm">
-                                    <ImageIcon size={14} /> Upload Image
+                                    <ImageIcon size={14} /> {uploading ? 'Uploading...' : 'Upload Image'}
                                     <input type="file" accept="image/*" hidden onChange={(e) => handleUploadGroupImage(pIdx, gIdx, e)} />
                                   </label>
+                                  <input
+                                    type="text"
+                                    className="form-control"
+                                    style={{ flex: 1, minWidth: 230, padding: '6px 10px', fontSize: 13 }}
+                                    placeholder="Or paste Google Drive image link (0 MB storage)..."
+                                    value={group.imageUrl || ''}
+                                    onChange={(e) => {
+                                      setImagePreviewErrs((prev) => ({ ...prev, [`grp-${pIdx}-${gIdx}`]: '' }));
+                                      updateGroup(pIdx, gIdx, { imageUrl: e.target.value });
+                                    }}
+                                  />
                                   {group.imageUrl && (
                                     <button type="button" className="btn btn-danger-outline btn-sm" onClick={() => updateGroup(pIdx, gIdx, { imageUrl: '' })}>
-                                      Remove Image
+                                      Remove
                                     </button>
                                   )}
                                 </div>
-                                {group.imageUrl && <img src={group.imageUrl} alt="Group visual" style={{ maxHeight: 180, marginTop: 8, borderRadius: 6, border: '1px solid #cbd5e1' }} />}
+                                {group.imageUrl && (
+                                  <img
+                                    src={resolveImageUrl(group.imageUrl)}
+                                    alt="Group visual"
+                                    style={{ maxHeight: 180, marginTop: 8, borderRadius: 6, border: '1px solid #cbd5e1', display: 'block' }}
+                                    onLoad={() => setImagePreviewErrs((prev) => ({ ...prev, [`grp-${pIdx}-${gIdx}`]: '' }))}
+                                    onError={() =>
+                                      setImagePreviewErrs((prev) => ({
+                                        ...prev,
+                                        [`grp-${pIdx}-${gIdx}`]: isGoogleDriveUrl(group.imageUrl)
+                                          ? 'Unable to load Google Drive image. Set sharing to "Anyone with the link (Viewer)".'
+                                          : 'Unable to load this image URL.'
+                                      }))
+                                    }
+                                  />
+                                )}
+                                {imagePreviewErrs[`grp-${pIdx}-${gIdx}`] && (
+                                  <div className="badge badge-exam" style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6 }}>
+                                    {imagePreviewErrs[`grp-${pIdx}-${gIdx}`]}
+                                  </div>
+                                )}
                               </div>
 
                               {typeMeta.hasSharedBox && (
@@ -1581,27 +1644,70 @@ export default function TestEditorModal({
                         />
                       </div>
                       <div className="form-group">
-                        <label>Chart / Diagram Image (optional)</label>
-                        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <label>Chart / Diagram Image (optional — Paste Google Drive link or Upload Image)</label>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                           <label className="btn btn-outline btn-sm">
-                            <Upload size={14} /> Upload Image (PNG/JPG/SVG)
+                            <Upload size={14} /> {uploading ? 'Uploading...' : 'Upload Image (PNG/JPG)'}
                             <input type="file" accept="image/*" hidden onChange={(e) => handleUploadTaskImage(idx, e)} />
                           </label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            style={{ flex: 1, minWidth: 250, padding: '6px 10px', fontSize: 13 }}
+                            placeholder="Or paste Google Drive image link (https://drive.google.com/file/d/.../view)"
+                            value={task.imageUrl || ''}
+                            onChange={(e) => {
+                              setImagePreviewErrs((prev) => ({ ...prev, [`task-${idx}`]: '' }));
+                              const tasks = [...form.tasks];
+                              tasks[idx] = { ...tasks[idx], imageUrl: e.target.value };
+                              setForm({ ...form, tasks });
+                            }}
+                          />
                           {task.imageUrl && (
                             <button
                               type="button"
                               className="btn btn-danger-outline btn-sm"
                               onClick={() => {
+                                setImagePreviewErrs((prev) => ({ ...prev, [`task-${idx}`]: '' }));
                                 const tasks = [...form.tasks];
                                 tasks[idx] = { ...tasks[idx], imageUrl: '' };
                                 setForm({ ...form, tasks });
                               }}
                             >
-                              Remove Image
+                              Remove
                             </button>
                           )}
                         </div>
-                        {task.imageUrl && <img src={task.imageUrl} alt="Task preview" style={{ maxHeight: 180, marginTop: 10, borderRadius: 6, border: '1px solid #cbd5e1' }} />}
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                          On Google Drive: <strong>Share → Anyone with the link (Viewer)</strong> → Copy link &amp; paste here (0 MB server storage).
+                        </div>
+                        {task.imageUrl && isGoogleDriveUrl(task.imageUrl) && !imagePreviewErrs[`task-${idx}`] && (
+                          <div className="badge badge-practice" style={{ marginTop: 6, padding: '5px 10px', borderRadius: 6 }}>
+                            ✓ Google Drive image connected (0 MB server storage)
+                          </div>
+                        )}
+                        {task.imageUrl && (
+                          <img
+                            key={resolveImageUrl(task.imageUrl)}
+                            src={resolveImageUrl(task.imageUrl)}
+                            alt="Task preview"
+                            style={{ maxHeight: 220, marginTop: 10, borderRadius: 6, border: '1px solid #cbd5e1', display: 'block' }}
+                            onLoad={() => setImagePreviewErrs((prev) => ({ ...prev, [`task-${idx}`]: '' }))}
+                            onError={() =>
+                              setImagePreviewErrs((prev) => ({
+                                ...prev,
+                                [`task-${idx}`]: isGoogleDriveUrl(task.imageUrl)
+                                  ? 'Unable to load Google Drive image. Make sure sharing is set to "Anyone with the link (Viewer)".'
+                                  : 'Unable to load this image URL. Please check the link or re-upload.'
+                              }))
+                            }
+                          />
+                        )}
+                        {imagePreviewErrs[`task-${idx}`] && (
+                          <div className="badge badge-exam" style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6 }}>
+                            {imagePreviewErrs[`task-${idx}`]}
+                          </div>
+                        )}
                       </div>
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label>Model Answer (optional)</label>
@@ -1721,13 +1827,20 @@ export default function TestEditorModal({
           )}
         </div>
 
-        <div className="modal-footer">
-          <button type="button" className="btn btn-outline" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={saving || uploading}>
-            <Save size={15} /> {saving ? 'Saving...' : isEditing ? 'Update Test' : 'Publish Test'}
-          </button>
+        <div className="modal-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            {error && (
+              <span style={{ color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>{error}</span>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button type="button" className="btn btn-outline" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={saving || uploading}>
+              <Save size={15} /> {saving ? 'Saving...' : isEditing ? 'Update Test' : 'Publish Test'}
+            </button>
+          </div>
         </div>
       </form>
     </div>

@@ -19,7 +19,7 @@ import {
 import ExamLockdownGuard, { MAX_VIOLATIONS } from './ExamLockdownGuard.jsx';
 import HighlightableText from './HighlightableText.jsx';
 import { submitTestAttempt } from '../api.js';
-import { resolveAudioPlaybackUrl, resolvePdfEmbedUrl } from '../utils/media.js';
+import { resolveAudioPlaybackUrl, resolvePdfEmbedUrl, resolveImageUrl } from '../utils/media.js';
 import {
   getPartGroups,
   getPartQuestions,
@@ -548,8 +548,8 @@ export default function IeltsTestRunner({
                 <p className="passage-subtitle">{currentPart.passageSubtitle}</p>
               )}
               {currentPart.imageUrl && (
-                <div style={{ marginBottom: 16, cursor: 'zoom-in' }} onClick={() => setZoomedImage(currentPart.imageUrl)}>
-                  <img src={currentPart.imageUrl} alt="Passage visual" style={{ width: '100%', borderRadius: 8, border: '1px solid #cbd5e1' }} />
+                <div style={{ marginBottom: 16, cursor: 'zoom-in' }} onClick={() => setZoomedImage(resolveImageUrl(currentPart.imageUrl))}>
+                  <img src={resolveImageUrl(currentPart.imageUrl)} alt="Passage visual" style={{ width: '100%', borderRadius: 8, border: '1px solid #cbd5e1' }} />
                 </div>
               )}
               <HighlightableText
@@ -589,8 +589,8 @@ export default function IeltsTestRunner({
                 <div className="cd-pane" style={{ width: `${Math.min(splitPercent, 48)}%` }}>
                   <h3 style={{ marginTop: 0, marginBottom: 10 }}>Listening Context / Notes</h3>
                   {currentPart.imageUrl && (
-                    <div style={{ marginBottom: 14, cursor: 'zoom-in' }} onClick={() => setZoomedImage(currentPart.imageUrl)}>
-                      <img src={currentPart.imageUrl} alt="Listening visual" style={{ width: '100%', borderRadius: 8, border: '1px solid #cbd5e1' }} />
+                    <div style={{ marginBottom: 14, cursor: 'zoom-in' }} onClick={() => setZoomedImage(resolveImageUrl(currentPart.imageUrl))}>
+                      <img src={resolveImageUrl(currentPart.imageUrl)} alt="Listening visual" style={{ width: '100%', borderRadius: 8, border: '1px solid #cbd5e1' }} />
                     </div>
                   )}
                   {currentPart.contextText && (
@@ -679,10 +679,10 @@ export default function IeltsTestRunner({
                           background: '#fff',
                           cursor: 'zoom-in'
                         }}
-                        onClick={() => setZoomedImage(currentPart.imageUrl)}
+                        onClick={() => setZoomedImage(resolveImageUrl(currentPart.imageUrl))}
                       >
                         <img
-                          src={currentPart.imageUrl}
+                          src={resolveImageUrl(currentPart.imageUrl)}
                           alt="Writing Task Diagram"
                           style={{ width: '100%', display: 'block' }}
                         />
@@ -1008,9 +1008,9 @@ function QuestionGroupsPane({
                   cursor: 'zoom-in',
                   position: 'relative'
                 }}
-                onClick={() => onZoomImage?.(group.imageUrl)}
+                onClick={() => onZoomImage?.(resolveImageUrl(group.imageUrl))}
               >
-                <img src={group.imageUrl} alt="Diagram" style={{ width: '100%', maxHeight: 340, objectFit: 'contain', display: 'block' }} />
+                <img src={resolveImageUrl(group.imageUrl)} alt="Diagram" style={{ width: '100%', maxHeight: 340, objectFit: 'contain', display: 'block' }} />
               </div>
             )}
 

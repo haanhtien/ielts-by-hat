@@ -49,6 +49,16 @@ export function resolvePdfEmbedUrl(url) {
 }
 
 /**
+ * Convert a Google Drive image link to our same-origin proxy (?raw=1 -> HTTP 200)
+ * so <img> tags & PDF exports render full-res Drive images reliably with zero CORS/cookie blocks.
+ */
+export function resolveImageUrl(url) {
+  const id = extractGoogleDriveId(url);
+  if (id) return `/api/media/gdrive/${id}?raw=1`;
+  return String(url || '').trim();
+}
+
+/**
  * Convert a Google Drive link to a direct download URL (downloads straight from Google Drive).
  */
 export function resolveDirectDownloadUrl(url) {

@@ -1,5 +1,5 @@
 import { getPartGroups, getQuestionTypeMeta } from '../questionTypes.js';
-import { isGoogleDriveUrl, resolveDirectDownloadUrl } from './media.js';
+import { isGoogleDriveUrl, resolveDirectDownloadUrl, resolveImageUrl } from './media.js';
 
 const CRITERIA_META = {
   GRA: { label: 'Grammar (GRA)', bg: '#fecdd3', border: '#e11d48', text: '#881337' },
@@ -683,7 +683,7 @@ export async function downloadQuestionPaper(test) {
         bodyHtml += `<div style="font-style:italic;color:#475569;margin-bottom:8px;">${escapeHtml(part.passageSubtitle)}</div>`;
       }
       if (part.imageUrl) {
-        bodyHtml += `<div style="margin:10px 0;"><img crossorigin="anonymous" src="${escapeHtml(part.imageUrl)}" style="max-width:100%;max-height:360px;border:1px solid #cbd5e1;border-radius:6px;" /></div>`;
+        bodyHtml += `<div style="margin:10px 0;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(part.imageUrl))}" style="max-width:100%;max-height:360px;border:1px solid #cbd5e1;border-radius:6px;" /></div>`;
       }
       if (part.contextText) {
         bodyHtml += `<div class="pdf-card" style="background:#f8fafc;white-space:pre-wrap;">${nl2br(part.contextText)}</div>`;
@@ -705,7 +705,7 @@ export async function downloadQuestionPaper(test) {
           bodyHtml += `<div style="font-size:11.5px;color:#334155;font-style:italic;margin-bottom:8px;">${escapeHtml(group.instructions)}</div>`;
         }
         if (group.imageUrl) {
-          bodyHtml += `<div style="margin:8px 0;"><img crossorigin="anonymous" src="${escapeHtml(group.imageUrl)}" style="max-width:100%;max-height:320px;border:1px solid #cbd5e1;border-radius:6px;" /></div>`;
+          bodyHtml += `<div style="margin:8px 0;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(group.imageUrl))}" style="max-width:100%;max-height:320px;border:1px solid #cbd5e1;border-radius:6px;" /></div>`;
         }
         if (shared.length > 0 && group.type !== 'matching_information') {
           bodyHtml += `<div style="background:#fff;border:1px solid #94a3b8;border-radius:6px;padding:8px 12px;margin-bottom:8px;">
@@ -741,7 +741,7 @@ export async function downloadQuestionPaper(test) {
           <div class="pdf-section-title">${escapeHtml(task.title || `Writing Task ${idx + 1}`)} (${escapeHtml(task.suggestedMinutes || 20)} mins • Min ${escapeHtml(task.minWords || 150)} words)</div>
           <div class="pdf-card">
             <div style="white-space:pre-wrap;line-height:1.7;">${nl2br(task.prompt || '')}</div>
-            ${task.imageUrl ? `<div style="margin-top:12px;"><img crossorigin="anonymous" src="${escapeHtml(task.imageUrl)}" style="max-width:100%;max-height:380px;border:1px solid #cbd5e1;border-radius:6px;" /></div>` : ''}
+            ${task.imageUrl ? `<div style="margin-top:12px;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(task.imageUrl))}" style="max-width:100%;max-height:380px;border:1px solid #cbd5e1;border-radius:6px;" /></div>` : ''}
           </div>
         </div>
       `;

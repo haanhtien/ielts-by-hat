@@ -697,7 +697,35 @@ app.get('/api/media/gdrive/:fileId', async (req, res) => {
       return res.status(400).json({ error: 'Invalid Google Drive file ID.' });
     }
 
-    // Clamp every response to <= 2 MB using HTTP Range so even 100 MB MP3s stream smoothly on Vercel
+    const isRawImage = req.query.raw === '1' && !req.headers.range;
+
+    // Raw mode (for <img> charts/diagrams): fetch full image & return 200 OK
+    if (isRawImage) {
+      const { upstream, errorStatus, errorMessage } = await fetchGoogleDriveRange(fileId, null);
+      if (errorStatus) return res.status(errorStatus).json({ error: errorMessage });
+      if (!upstream.ok) {
+        return res.status(upstream.status === 404 ? 404 : 502).json({
+          error:
+            upstream.status === 404
+              ? 'Google Drive image not found or not shared publicly.'
+              : `Unable to load Google Drive image (HTTP ${upstream.status}).`
+        });
+      }
+      const contentType = upstream.headers.get('content-type') || 'image/png';
+      if (contentType.toLowerCase().includes('text/html')) {
+        return res.status(403).json({
+          error: 'Google Drive image is private. Set sharing to "Anyone with the link (Viewer)".'
+        });
+      }
+      const buffer = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', contentType.includes('octet-stream') ? 'image/png' : contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Length', buffer.length);
+      return res.status(200).send(buffer);
+    }
+
+    // Streaming mode (for <audio>): clamp every response to <= 2 MB using HTTP Range so even 100 MB MP3s stream smoothly on Vercel
     let start = 0;
     let end = GDRIVE_CHUNK_BYTES - 1;
     const reqRange = req.headers.range;

@@ -155,8 +155,33 @@ function inferContentType(file, filename) {
 export async function uploadFile(file, filename) {
   const finalName = filename || file.name || 'upload.bin';
   const contentType = inferContentType(file, finalName);
+  const fileSize = Number(file?.size || 0);
 
-  // Try direct-to-Supabase signed upload first (bypasses Vercel 4.5MB limit!)
+  // For files <= 3.8 MB (images, charts, Speaking recordings, small PDFs), upload via server API first:
+  // avoids browser-to-Supabase PUT CORS/FormData issues and stays cleanly under Vercel's 4.5 MB limit.
+  if (fileSize > 0 && fileSize <= 3.8 * 1024 * 1024) {
+    const formData = new FormData();
+    formData.append('file', file, finalName);
+    const res = await fetch(`${API_BASE}/upload`, {
+      method: 'POST',
+      headers: authHeaders(false),
+      body: formData
+    });
+    const rawText = await res.text();
+    let data = {};
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      if (res.status === 413) {
+        throw new Error('File is too large for direct upload. Please paste a Google Drive share link instead!');
+      }
+      throw new Error(`File upload failed (HTTP ${res.status}).`);
+    }
+    if (!res.ok) throw new Error(data.error || 'File upload failed.');
+    return data;
+  }
+
+  // For larger files (> 3.8 MB), use direct-to-Supabase signed upload URL (bypasses Vercel 4.5 MB limit)
   const signRes = await fetch(`${API_BASE}/upload/signed-url`, {
     method: 'POST',
     headers: authHeaders(true),
@@ -166,7 +191,6 @@ export async function uploadFile(file, filename) {
   if (signRes.ok) {
     const signData = await signRes.json();
     if (signData.mode === 'supabase' && signData.signedUrl) {
-      // Match @supabase/storage-js uploadToSignedUrl exact FormData protocol
       const fd = new FormData();
       fd.append('cacheControl', '3600');
       const typedFile =
