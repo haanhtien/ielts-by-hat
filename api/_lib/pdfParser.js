@@ -1,21 +1,13 @@
-import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocumentProxy } from 'unpdf';
 
 const ROMAN_LIST = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'];
 
 /**
- * Extract line- and paragraph-preserving text from a PDF Buffer using pdfjs-dist.
+ * Extract line- and paragraph-preserving text from a PDF Buffer using serverless-native unpdf.
  */
 export async function extractTextFromPdfBuffer(buffer) {
   const data = new Uint8Array(buffer);
-  const loadingTask = pdfjsLib.getDocument({
-    data,
-    useSystemFonts: true,
-    disableFontFace: true,
-    isEvalSupported: false,
-    verbosity: 0
-  });
-
-  const pdfDoc = await loadingTask.promise;
+  const pdfDoc = await getDocumentProxy(data);
   const pages = [];
 
   for (let p = 1; p <= pdfDoc.numPages; p++) {

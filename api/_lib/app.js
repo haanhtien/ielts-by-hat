@@ -4,6 +4,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import {
   readDb,
   writeDb,
@@ -13,9 +14,9 @@ import {
   createSignedUploadUrl,
   uploadBufferToStorage
 } from './db.js';
-import { parseIeltsPdfs, parseAnswerKeyPdfBuffer } from './pdfParser.js';
 import { hashPassword, verifyPassword, createAuthToken, verifyAuthToken, sanitizeUser } from './auth.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const uploadsDir = getUploadsDir();
 const useMemoryUpload = isSupabaseEnabled() || isServerlessEnv();
@@ -322,13 +323,22 @@ function gradeObjectiveTest(test, userAnswers = {}) {
 }
 
 // ==================== HEALTH ====================
-app.get('/api/health', (_req, res) => {
-  res.json({
+app.get('/api/health', async (req, res) => {
+  const base = {
     ok: true,
     storageMode: isSupabaseEnabled() ? 'supabase' : 'local',
     serverless: isServerlessEnv(),
     timestamp: new Date().toISOString()
-  });
+  };
+  if (req.query.checkDb === '1') {
+    try {
+      const db = await readDb();
+      return res.json({ ...base, dbConnected: true, testsCount: (db.tests || []).length, usersCount: (db.users || []).length });
+    } catch (err) {
+      return res.status(500).json({ ...base, ok: false, dbConnected: false, error: err.message });
+    }
+  }
+  res.json(base);
 });
 
 // ==================== USER AUTHENTICATION ====================
@@ -573,6 +583,7 @@ app.post(
         answerBuffer = await resolveFileBufferFromUrl(answerPdfUrl);
       }
 
+      const { parseIeltsPdfs } = await import('./pdfParser.js');
       const result = await parseIeltsPdfs({
         skill,
         questionBuffer,
@@ -627,6 +638,7 @@ app.post(
         return res.status(400).json({ error: 'Please select an answer key PDF file.' });
       }
 
+      const { parseAnswerKeyPdfBuffer } = await import('./pdfParser.js');
       const parsed = await parseAnswerKeyPdfBuffer(buffer);
       return res.json({ ...parsed, answerPdfUrl });
     } catch (err) {
@@ -976,7 +988,7 @@ app.delete('/api/submissions/:id', async (req, res, next) => {
 
 // Serve built frontend locally (on Vercel, static files are served directly from dist/)
 if (!isServerlessEnv()) {
-  const clientDist = path.resolve(import.meta.dirname, '..', '..', 'dist');
+  const clientDist = path.resolve(__dirname, '..', '..', 'dist');
   if (fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get('/{*splat}', (_req, res) => {

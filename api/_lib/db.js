@@ -1,14 +1,17 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
 import { getInitialData } from './seed.js';
 import { hashPassword } from './auth.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-const SUPABASE_URL = process.env.SUPABASE_URL || '';
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const SUPABASE_BUCKET = process.env.SUPABASE_BUCKET || 'ielts-uploads';
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim();
+const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const SUPABASE_BUCKET = (process.env.SUPABASE_BUCKET || 'ielts-uploads').trim();
 const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 
 const supabase = USE_SUPABASE
@@ -17,8 +20,12 @@ const supabase = USE_SUPABASE
     })
   : null;
 
-const DATA_DIR = path.resolve(import.meta.dirname, '..', '..', '.local-data');
-const UPLOADS_DIR = path.resolve(import.meta.dirname, '..', '..', '.local-uploads');
+const DATA_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), 'ielts-by-hat-data')
+  : path.resolve(__dirname, '..', '..', '.local-data');
+const UPLOADS_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), 'ielts-by-hat-uploads')
+  : path.resolve(__dirname, '..', '..', '.local-uploads');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 if (!IS_SERVERLESS && !USE_SUPABASE) {
