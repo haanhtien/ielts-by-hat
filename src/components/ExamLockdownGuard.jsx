@@ -3,12 +3,14 @@ import { ShieldAlert, Maximize2, AlertTriangle } from 'lucide-react';
 
 export const MAX_VIOLATIONS = 3;
 
-export default function ExamLockdownGuard({ active, onViolationsChange, onForceAutoSubmit }) {
+export default function ExamLockdownGuard({ active, paused = false, onViolationsChange, onForceAutoSubmit }) {
   const [violations, setViolations] = useState([]);
   const [warningModal, setWarningModal] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const lastViolationTs = useRef(0);
   const submittedRef = useRef(false);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   const requestFs = async () => {
     try {
@@ -22,10 +24,11 @@ export default function ExamLockdownGuard({ active, onViolationsChange, onForceA
 
   useEffect(() => {
     if (!active) return;
+    let cleanedUp = false;
     requestFs();
 
     const recordViolation = (type, message) => {
-      if (submittedRef.current) return;
+      if (cleanedUp || submittedRef.current || pausedRef.current) return;
       const now = Date.now();
       if (now - lastViolationTs.current < 1200) return; // debounce paired blur + visibilitychange
       lastViolationTs.current = now;
@@ -69,7 +72,10 @@ export default function ExamLockdownGuard({ active, onViolationsChange, onForceA
     const handleBlur = () => {
       // Wait briefly to see if focus left browser window entirely
       setTimeout(() => {
-        if (!document.hasFocus() && !submittedRef.current) {
+        if (cleanedUp || submittedRef.current || pausedRef.current) return;
+        // Clicking inside an embedded PDF iframe keeps focus within the exam page
+        if (document.activeElement?.tagName === 'IFRAME') return;
+        if (!document.hasFocus()) {
           recordViolation('window_blur', 'Left the exam window for another application or website');
         }
       }, 150);
@@ -78,7 +84,7 @@ export default function ExamLockdownGuard({ active, onViolationsChange, onForceA
     const handleFullscreenChange = () => {
       const fs = Boolean(document.fullscreenElement);
       setIsFullscreen(fs);
-      if (!fs && !submittedRef.current) {
+      if (!fs && !cleanedUp && !submittedRef.current && !pausedRef.current) {
         recordViolation('exit_fullscreen', 'Exited fullscreen mode during Real Exam');
       }
     };
@@ -122,6 +128,7 @@ export default function ExamLockdownGuard({ active, onViolationsChange, onForceA
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
+      cleanedUp = true;
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);

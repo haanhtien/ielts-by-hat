@@ -62,6 +62,7 @@ export default function SpeakingTestRunner({
 
   // Recording state
   const [isRecording, setIsRecording] = useState(false);
+  const [requestingMic, setRequestingMic] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [micError, setMicError] = useState('');
   const [micBars, setMicBars] = useState([6, 10, 8, 12, 7, 9, 6, 10]);
@@ -163,8 +164,10 @@ export default function SpeakingTestRunner({
       return;
     }
 
+    setRequestingMic(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setRequestingMic(false);
       streamRef.current = stream;
       startVisualizer(stream);
 
@@ -212,6 +215,7 @@ export default function SpeakingTestRunner({
         }
       }, 1000);
     } catch (err) {
+      setRequestingMic(false);
       setMicError(`Unable to access microphone (${err.message}). Please allow microphone permission in your browser and try again.`);
     }
   };
@@ -230,6 +234,7 @@ export default function SpeakingTestRunner({
   const handleFinalSubmit = async (autoSubmitted = false, autoSubmitReason = null, overrideViolations = null) => {
     if (submittedLock.current) return;
     submittedLock.current = true;
+    const finalViolations = overrideViolations || [...violationsRef.current];
     setSubmitting(true);
 
     if (isRecording) {
@@ -238,10 +243,6 @@ export default function SpeakingTestRunner({
     }
 
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen?.().catch(() => {});
-      }
-
       const uploadedRecordings = [];
       for (const part of parts) {
         const rec = recordingsRef.current[part.id];
@@ -274,12 +275,16 @@ export default function SpeakingTestRunner({
         timeSpentSeconds: elapsedRef.current,
         autoSubmitted,
         autoSubmitReason,
-        violations: overrideViolations || violationsRef.current,
+        violations: finalViolations,
         answers: {
           speakingNotes
         },
         recordings: uploadedRecordings
       });
+
+      if (document.fullscreenElement) {
+        await document.exitFullscreen?.().catch(() => {});
+      }
 
       onComplete(submission);
     } catch (err) {
@@ -590,7 +595,8 @@ export default function SpeakingTestRunner({
   return (
     <div className="cd-shell">
       <ExamLockdownGuard
-        active={isExam}
+        active={isExam && !submitting}
+        paused={requestingMic}
         onViolationsChange={setViolations}
         onForceAutoSubmit={(reason, vList) => handleFinalSubmit(true, reason, vList)}
       />

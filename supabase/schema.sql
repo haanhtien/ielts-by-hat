@@ -12,6 +12,8 @@ create table if not exists public.ielts_store (
 -- Enable Row Level Security with no public policies so ONLY the backend
 -- (using SUPABASE_SERVICE_ROLE_KEY) can read/write answer keys & user data.
 alter table public.ielts_store enable row level security;
+grant usage on schema public to service_role;
+grant all on table public.ielts_store to service_role;
 
 -- 2. Create public storage bucket for Audio, PDFs, Diagrams & Speaking Recordings
 insert into storage.buckets (id, name, public)

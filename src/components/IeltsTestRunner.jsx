@@ -207,11 +207,9 @@ export default function IeltsTestRunner({
   const handleSubmit = async (autoSubmitted = false, autoSubmitReason = null, overrideViolations = null) => {
     if (submittedLock.current) return;
     submittedLock.current = true;
+    const finalViolations = overrideViolations || [...violationsRef.current];
     setSubmitting(true);
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen?.().catch(() => {});
-      }
       const submission = await submitTestAttempt({
         testId: test.id,
         mode,
@@ -221,10 +219,13 @@ export default function IeltsTestRunner({
         timeSpentSeconds: elapsedRef.current,
         autoSubmitted,
         autoSubmitReason,
-        violations: overrideViolations || violationsRef.current,
+        violations: finalViolations,
         answers: answersRef.current,
         recordings: []
       });
+      if (document.fullscreenElement) {
+        await document.exitFullscreen?.().catch(() => {});
+      }
       onComplete(submission);
     } catch (err) {
       submittedLock.current = false;
@@ -259,7 +260,7 @@ export default function IeltsTestRunner({
     <div className={`cd-shell theme-${theme} font-${fontSize}`}>
       {/* Real Exam Anti-Tab-Switching Guard */}
       <ExamLockdownGuard
-        active={isExam}
+        active={isExam && !submitting}
         onViolationsChange={setViolations}
         onForceAutoSubmit={(reason, vList) => handleSubmit(true, reason, vList)}
       />
