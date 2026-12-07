@@ -17,8 +17,8 @@ const supabase = USE_SUPABASE
     })
   : null;
 
-const DATA_DIR = path.resolve(import.meta.dirname, 'data');
-const UPLOADS_DIR = path.resolve(import.meta.dirname, 'uploads');
+const DATA_DIR = path.resolve(import.meta.dirname, '..', '..', '.local-data');
+const UPLOADS_DIR = path.resolve(import.meta.dirname, '..', '..', '.local-uploads');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 if (!IS_SERVERLESS && !USE_SUPABASE) {

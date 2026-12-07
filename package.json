@@ -6,8 +6,8 @@
   "description": "IELTS by HAT — Official Exam & Practice Platform (Vercel + Supabase Ready)",
   "scripts": {
     "build": "vite build",
-    "start": "node server/index.js",
-    "dev:server": "node --watch server/index.js",
+    "start": "node api/_lib/local.js",
+    "dev:server": "node --watch api/_lib/local.js",
     "dev:client": "vite"
   },
   "dependencies": {
