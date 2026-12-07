@@ -171,24 +171,28 @@ export default function SubmissionResultView({ submission, onBack }) {
             alignItems: 'center'
           }}
         >
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            disabled={Boolean(busyAction)}
-            onClick={() => runAction('sub', () => exportSubmissionPdf(submission, { includeGrading: false }))}
-          >
-            <FileDown size={14} /> {busyAction === 'sub' ? 'Generating PDF...' : 'Download My Work (PDF)'}
-          </button>
+          {submission.skill === 'writing' && (
+            <>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={Boolean(busyAction)}
+                onClick={() => runAction('sub', () => exportSubmissionPdf(submission, { includeGrading: false }))}
+              >
+                <FileDown size={14} /> {busyAction === 'sub' ? 'Generating PDF...' : 'Download My Work (PDF)'}
+              </button>
 
-          {hasGradingOrMarks && (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={Boolean(busyAction)}
-              onClick={() => runAction('graded', () => exportSubmissionPdf(submission, { includeGrading: true }))}
-            >
-              <FileDown size={14} /> {busyAction === 'graded' ? 'Generating PDF...' : 'Download Graded & Marked (PDF)'}
-            </button>
+              {hasGradingOrMarks && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => runAction('graded', () => exportSubmissionPdf(submission, { includeGrading: true }))}
+                >
+                  <FileDown size={14} /> {busyAction === 'graded' ? 'Generating PDF...' : 'Download Graded & Marked (PDF)'}
+                </button>
+              )}
+            </>
           )}
 
           <button

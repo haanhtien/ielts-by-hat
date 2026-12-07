@@ -210,20 +210,22 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                         )}
                       </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          style={{ marginRight: 6 }}
-                          disabled={downloadingKey === `sub-${sub.id}`}
-                          title="Download PDF Report"
-                          onClick={() =>
-                            handleDownloadAction(`sub-${sub.id}`, () =>
-                              exportSubmissionPdf(sub, { includeGrading: status === 'graded' })
-                            )
-                          }
-                        >
-                          <FileDown size={13} /> {downloadingKey === `sub-${sub.id}` ? '...' : 'PDF'}
-                        </button>
+                        {sub.skill === 'writing' && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ marginRight: 6 }}
+                            disabled={downloadingKey === `sub-${sub.id}`}
+                            title="Download Writing PDF Report"
+                            onClick={() =>
+                              handleDownloadAction(`sub-${sub.id}`, () =>
+                                exportSubmissionPdf(sub, { includeGrading: status === 'graded' })
+                              )
+                            }
+                          >
+                            <FileDown size={13} /> {downloadingKey === `sub-${sub.id}` ? '...' : 'PDF'}
+                          </button>
+                        )}
                         <button type="button" className="btn btn-outline btn-sm" onClick={() => onViewSubmission(sub)}>
                           View Results & Feedback
                         </button>

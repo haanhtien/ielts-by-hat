@@ -1012,36 +1012,36 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                   />
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => {
-                      const criteriaObj =
-                        gradingSub.skill === 'writing' || gradingSub.skill === 'speaking'
-                          ? {
-                              tr: gradeCriteria.tr !== '' ? Number(gradeCriteria.tr) : null,
-                              cc: gradeCriteria.cc !== '' ? Number(gradeCriteria.cc) : null,
-                              lr: gradeCriteria.lr !== '' ? Number(gradeCriteria.lr) : null,
-                              gra: gradeCriteria.gra !== '' ? Number(gradeCriteria.gra) : null
-                            }
-                          : null;
-                      const previewSub = {
-                        ...gradingSub,
-                        teacherGrade: {
-                          ...(gradingSub.teacherGrade || {}),
-                          status: gradeStatus,
-                          band: gradeBand !== '' ? Number(gradeBand) : null,
-                          criteria:
-                            criteriaObj && Object.values(criteriaObj).some((v) => v !== null) ? criteriaObj : null,
-                          feedback: gradeFeedback,
-                          writingAnnotations: gradingSub.skill === 'writing' ? gradeAnnotations : null
-                        }
-                      };
-                      exportSubmissionPdf(previewSub, { includeGrading: true });
-                    }}
-                  >
-                    <FileDown size={15} /> Export Graded PDF
-                  </button>
+                  {gradingSub.skill === 'writing' ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => {
+                        const criteriaObj = {
+                          tr: gradeCriteria.tr !== '' ? Number(gradeCriteria.tr) : null,
+                          cc: gradeCriteria.cc !== '' ? Number(gradeCriteria.cc) : null,
+                          lr: gradeCriteria.lr !== '' ? Number(gradeCriteria.lr) : null,
+                          gra: gradeCriteria.gra !== '' ? Number(gradeCriteria.gra) : null
+                        };
+                        const previewSub = {
+                          ...gradingSub,
+                          teacherGrade: {
+                            ...(gradingSub.teacherGrade || {}),
+                            status: gradeStatus,
+                            band: gradeBand !== '' ? Number(gradeBand) : null,
+                            criteria: Object.values(criteriaObj).some((v) => v !== null) ? criteriaObj : null,
+                            feedback: gradeFeedback,
+                            writingAnnotations: gradeAnnotations
+                          }
+                        };
+                        exportSubmissionPdf(previewSub, { includeGrading: true });
+                      }}
+                    >
+                      <FileDown size={15} /> Export Graded PDF
+                    </button>
+                  ) : (
+                    <span />
+                  )}
                   <div style={{ display: 'flex', gap: 10 }}>
                     <button type="button" className="btn btn-outline" onClick={() => setGradingSub(null)}>
                       Close

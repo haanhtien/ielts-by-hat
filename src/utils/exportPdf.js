@@ -95,14 +95,15 @@ export async function downloadRemoteFile(url, preferredFilename) {
   }
 }
 
-async function waitForImages(container) {
-  const imgs = Array.from(container.querySelectorAll('img'));
-  if (imgs.length === 0) return;
+async function preloadImagesFromHtml(html) {
+  const matches = [...String(html || '').matchAll(/<img[^>]+src="([^"]+)"/gi)].map((m) => m[1]);
+  if (matches.length === 0) return;
   await Promise.all(
-    imgs.map(
-      (img) =>
+    matches.map(
+      (src) =>
         new Promise((resolve) => {
-          if (img.complete) return resolve();
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
           const timer = setTimeout(resolve, 4000);
           img.onload = () => {
             clearTimeout(timer);
@@ -112,6 +113,7 @@ async function waitForImages(container) {
             clearTimeout(timer);
             resolve();
           };
+          img.src = src;
         })
     )
   );
@@ -121,20 +123,30 @@ async function exportHtmlToPdf(innerHtml, filename) {
   const mod = await import('html2pdf.js');
   const html2pdf = mod.default || mod;
 
-  const wrapper = document.createElement('div');
-  wrapper.style.position = 'fixed';
-  wrapper.style.left = '-10000px';
-  wrapper.style.top = '0';
-  wrapper.style.width = '760px';
-  wrapper.style.background = '#ffffff';
-  wrapper.style.color = '#0f172a';
-  wrapper.style.fontFamily = "'Segoe UI', Roboto, Arial, sans-serif";
-  wrapper.style.fontSize = '12.5px';
-  wrapper.style.lineHeight = '1.6';
-  wrapper.style.zIndex = '-1';
-  wrapper.innerHTML = `
+  await preloadImagesFromHtml(innerHtml);
+
+  // Invisible host holds `root` in live DOM so root.clientWidth === 760px,
+  // while `root` itself stays normal-flow, opaque, and at left:0 when html2pdf clones it!
+  const host = document.createElement('div');
+  host.style.position = 'fixed';
+  host.style.left = '0';
+  host.style.top = '0';
+  host.style.width = '760px';
+  host.style.opacity = '0';
+  host.style.pointerEvents = 'none';
+  host.style.zIndex = '-9999';
+  host.style.overflow = 'hidden';
+
+  const root = document.createElement('div');
+  root.style.width = '760px';
+  root.style.background = '#ffffff';
+  root.style.color = '#0f172a';
+  root.style.fontFamily = "'Segoe UI', Roboto, Arial, sans-serif";
+  root.style.fontSize = '12.5px';
+  root.style.lineHeight = '1.6';
+  root.innerHTML = `
     <style>
-      .pdf-root { color: #0f172a; font-family: 'Segoe UI', Roboto, Arial, sans-serif; }
+      .pdf-root { color: #0f172a; font-family: 'Segoe UI', Roboto, Arial, sans-serif; width: 760px; background: #ffffff; }
       .pdf-root * { box-sizing: border-box; }
       .pdf-header {
         display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;
@@ -187,9 +199,10 @@ async function exportHtmlToPdf(innerHtml, filename) {
     <div class="pdf-root">${innerHtml}</div>
   `;
 
-  document.body.appendChild(wrapper);
+  host.appendChild(root);
+  document.body.appendChild(host);
   try {
-    await waitForImages(wrapper);
+    await new Promise((r) => setTimeout(r, 60));
     await html2pdf()
       .set({
         margin: [11, 11, 13, 11],
@@ -200,15 +213,18 @@ async function exportHtmlToPdf(innerHtml, filename) {
           useCORS: true,
           allowTaint: false,
           logging: false,
-          windowWidth: 794
+          scrollX: 0,
+          scrollY: 0,
+          windowWidth: 794,
+          backgroundColor: '#ffffff'
         },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
         pagebreak: { mode: ['css', 'legacy'] }
       })
-      .from(wrapper)
+      .from(root)
       .save();
   } finally {
-    wrapper.remove();
+    host.remove();
   }
 }
 
@@ -521,7 +537,14 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
 
   // WRITING
   if (submission.skill === 'writing') {
-    const entries = Object.entries(answers || {});
+    const orderedIds = [];
+    (sampleReferences || []).forEach((s) => {
+      if (s?.id && !orderedIds.includes(s.id)) orderedIds.push(s.id);
+    });
+    Object.keys(answers || {}).forEach((k) => {
+      if (!orderedIds.includes(k)) orderedIds.push(k);
+    });
+    const entries = orderedIds.map((taskId) => [taskId, (answers || {})[taskId] ?? '']);
     entries.forEach(([taskId, text], idx) => {
       const sample = sampleReferences.find((s) => s.id === taskId);
       const taskTitle = sample?.title || `Writing Task ${idx + 1}`;
