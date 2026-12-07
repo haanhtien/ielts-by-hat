@@ -15,9 +15,10 @@ import {
   FileText,
   FolderKanban,
   Download,
-  FileDown
+  FileDown,
+  KeyRound
 } from 'lucide-react';
-import { fetchTests, fetchSubmissions, fetchGroups } from '../api.js';
+import { fetchTests, fetchSubmissions, fetchGroups, changeMyPassword } from '../api.js';
 import {
   downloadQuestionPaper,
   downloadListeningAudio,
@@ -44,6 +45,41 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
   const [selectedTest, setSelectedTest] = useState(null);
   const [practiceTiming, setPracticeTiming] = useState('exam_timer'); // 'exam_timer' | 'unlimited'
   const [downloadingKey, setDownloadingKey] = useState('');
+
+  // Student change password modal state
+  const [showPassModal, setShowPassModal] = useState(false);
+  const [curPass, setCurPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [passErr, setPassErr] = useState('');
+  const [passSuccess, setPassSuccess] = useState('');
+  const [savingPass, setSavingPass] = useState(false);
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPassErr('');
+    setPassSuccess('');
+    if (newPass.length < 6) {
+      setPassErr('New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setPassErr('New password and confirmation do not match.');
+      return;
+    }
+    setSavingPass(true);
+    try {
+      await changeMyPassword(curPass, newPass);
+      setCurPass('');
+      setNewPass('');
+      setConfirmPass('');
+      setPassSuccess('Password updated successfully!');
+    } catch (err) {
+      setPassErr(err.message || 'Failed to update password.');
+    } finally {
+      setSavingPass(false);
+    }
+  };
 
   const handleDownloadAction = async (key, fn) => {
     setDownloadingKey(key);
@@ -118,6 +154,28 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
             <div style={{ opacity: 0.85 }}>
               {user.email}{user.studentCode ? ` • ID: ${user.studentCode}` : ''}
             </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{
+                marginTop: 8,
+                background: 'rgba(255,255,255,0.16)',
+                color: '#fff',
+                border: '1px solid rgba(255,255,255,0.32)',
+                padding: '4px 10px',
+                fontSize: 12
+              }}
+              onClick={() => {
+                setCurPass('');
+                setNewPass('');
+                setConfirmPass('');
+                setPassErr('');
+                setPassSuccess('');
+                setShowPassModal(true);
+              }}
+            >
+              <KeyRound size={13} /> Change Password
+            </button>
           </div>
         </div>
       </div>
@@ -494,6 +552,74 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
             })()
           )}
         </>
+      )}
+
+      {/* CHANGE PASSWORD MODAL */}
+      {showPassModal && (
+        <div className="modal-backdrop" onClick={() => setShowPassModal(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <div className="modal-header">
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <KeyRound size={18} /> Change Password
+              </h2>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setShowPassModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleChangePassword}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label>Current Password</label>
+                  <input
+                    type="password"
+                    className="form-control"
+                    value={curPass}
+                    onChange={(e) => setCurPass(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>New Password (at least 6 characters)</label>
+                  <input
+                    type="password"
+                    className="form-control"
+                    value={newPass}
+                    onChange={(e) => setNewPass(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Confirm New Password</label>
+                  <input
+                    type="password"
+                    className="form-control"
+                    value={confirmPass}
+                    onChange={(e) => setConfirmPass(e.target.value)}
+                    required
+                  />
+                </div>
+                {passErr && (
+                  <div className="badge badge-exam" style={{ width: '100%', padding: '8px 10px', borderRadius: 6 }}>
+                    {passErr}
+                  </div>
+                )}
+                {passSuccess && (
+                  <div className="badge badge-practice" style={{ width: '100%', padding: '8px 10px', borderRadius: 6 }}>
+                    ✓ {passSuccess}
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setShowPassModal(false)}>
+                  Close
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingPass}>
+                  {savingPass ? 'Saving...' : 'Save New Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* PRE-START MODAL */}

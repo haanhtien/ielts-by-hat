@@ -34,7 +34,9 @@ import {
   gradeSubmission,
   deleteSubmission,
   changeMyPassword,
-  updateTeacherInviteCode
+  updateTeacherInviteCode,
+  resetUserPassword,
+  deleteUserAccount
 } from '../api.js';
 import TestEditorModal from './TestEditorModal.jsx';
 import WritingAnnotator from './WritingAnnotator.jsx';
@@ -98,6 +100,12 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [passMsg, setPassMsg] = useState('');
+
+  // Teacher reset student password modal state
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetNewPass, setResetNewPass] = useState('');
+  const [resetMsg, setResetMsg] = useState('');
+  const [resetting, setResetting] = useState(false);
   const [inviteInput, setInviteInput] = useState(teacherInviteCode || 'HAT2026');
   const [inviteMsg, setInviteMsg] = useState('');
 
@@ -769,9 +777,12 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
           </div>
 
           <div className="card card-pad" style={{ gridColumn: '1 / -1' }}>
-            <h3 style={{ marginTop: 0, color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <h3 style={{ margin: '0 0 6px 0', color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Users size={18} /> Registered Accounts ({accounts.length})
             </h3>
+            <p style={{ margin: '0 0 12px 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Passwords are stored using one-way <code>scrypt</code> encryption and cannot be viewed. If a student forgets their password, click <strong>Reset Password</strong> to set a new temporary password for them.
+            </p>
             <div style={{ overflowX: 'auto' }}>
               <table className="data-table">
                 <thead>
@@ -781,6 +792,7 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                     <th>Role</th>
                     <th>Student ID</th>
                     <th>Joined</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -795,11 +807,104 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                       </td>
                       <td>{acc.studentCode || '—'}</td>
                       <td>{new Date(acc.createdAt).toLocaleDateString('en-GB')}</td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ marginRight: acc.id !== user.id ? 6 : 0 }}
+                          onClick={() => {
+                            setResetTarget(acc);
+                            setResetNewPass('');
+                            setResetMsg('');
+                          }}
+                        >
+                          <KeyRound size={13} /> Reset Password
+                        </button>
+                        {acc.id !== user.id && (
+                          <button
+                            type="button"
+                            className="btn btn-danger-outline btn-sm"
+                            onClick={async () => {
+                              if (!confirm(`Delete account "${acc.name}" (${acc.email})?`)) return;
+                              await deleteUserAccount(acc.id);
+                              loadData();
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* RESET USER PASSWORD MODAL */}
+      {resetTarget && (
+        <div className="modal-backdrop" onClick={() => setResetTarget(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <div className="modal-header">
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <KeyRound size={18} /> Reset Account Password
+              </h2>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setResetTarget(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setResetMsg('');
+                setResetting(true);
+                try {
+                  await resetUserPassword(resetTarget.id, resetNewPass);
+                  setResetMsg(`Password reset for ${resetTarget.name}! Share the new password with them.`);
+                  setResetNewPass('');
+                } catch (err) {
+                  setResetMsg(`Error: ${err.message}`);
+                } finally {
+                  setResetting(false);
+                }
+              }}
+            >
+              <div className="modal-body">
+                <p style={{ marginTop: 0, fontSize: 13.5, color: 'var(--text-muted)' }}>
+                  Setting a new password for <strong>{resetTarget.name}</strong> ({resetTarget.email}).
+                </p>
+                <div className="form-group">
+                  <label>New Temporary Password (at least 6 characters)</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. ielts2026"
+                    value={resetNewPass}
+                    onChange={(e) => setResetNewPass(e.target.value)}
+                    required
+                    minLength={6}
+                  />
+                </div>
+                {resetMsg && (
+                  <div
+                    className={`badge ${resetMsg.startsWith('Error:') ? 'badge-exam' : 'badge-practice'}`}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 6 }}
+                  >
+                    {resetMsg}
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setResetTarget(null)}>
+                  Close
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={resetting}>
+                  {resetting ? 'Resetting...' : 'Set New Password'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

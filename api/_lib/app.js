@@ -662,6 +662,50 @@ app.get('/api/users', async (req, res, next) => {
   }
 });
 
+app.put('/api/users/:id/reset-password', async (req, res, next) => {
+  try {
+    const db = await readDb();
+    if (!isTeacherRequest(req, db)) {
+      return res.status(403).json({ error: 'Teacher privileges required.' });
+    }
+    const target = (db.users || []).find((u) => u.id === req.params.id);
+    if (!target) return res.status(404).json({ error: 'Account not found.' });
+
+    const { newPassword } = req.body || {};
+    if (!newPassword || String(newPassword).length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    }
+
+    const { salt, hash } = hashPassword(newPassword);
+    target.passwordSalt = salt;
+    target.passwordHash = hash;
+    await writeDb(db);
+    res.json({ ok: true, user: sanitizeUser(target) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/users/:id', async (req, res, next) => {
+  try {
+    const db = await readDb();
+    if (!isTeacherRequest(req, db)) {
+      return res.status(403).json({ error: 'Teacher privileges required.' });
+    }
+    const current = getAuthUser(req, db);
+    if (current && current.id === req.params.id) {
+      return res.status(400).json({ error: 'You cannot delete your own active account.' });
+    }
+    const before = (db.users || []).length;
+    db.users = (db.users || []).filter((u) => u.id !== req.params.id);
+    if (db.users.length === before) return res.status(404).json({ error: 'Account not found.' });
+    await writeDb(db);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ==================== GOOGLE DRIVE STREAMING PROXY (RANGE-CHUNKED FOR VERCEL) ====================
 const GDRIVE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunks (safely under Vercel 4.5 MB response limit)
 

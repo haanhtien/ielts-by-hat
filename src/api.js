@@ -76,6 +76,27 @@ export async function fetchUsers() {
   return res.json();
 }
 
+export async function resetUserPassword(userId, newPassword) {
+  const res = await fetch(`${API_BASE}/users/${userId}/reset-password`, {
+    method: 'PUT',
+    headers: authHeaders(true),
+    body: JSON.stringify({ newPassword })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to reset password.');
+  return data;
+}
+
+export async function deleteUserAccount(userId) {
+  const res = await fetch(`${API_BASE}/users/${userId}`, {
+    method: 'DELETE',
+    headers: authHeaders(false)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to delete account.');
+  return data;
+}
+
 export async function fetchTests({ skill = 'all', category = 'all' } = {}) {
   const params = new URLSearchParams();
   if (skill && skill !== 'all') params.set('skill', skill);
