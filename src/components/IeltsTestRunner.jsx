@@ -923,7 +923,7 @@ export default function IeltsTestRunner({
             <div className="modal-body">
               <p style={{ marginTop: 0, lineHeight: 1.6 }}>
                 {isWriting
-                  ? `You have written responses for ${answeredCount}/${parts.length} Writing tasks.`
+                  ? `You have written responses for ${answeredCount}/${parts.length} Writing task${parts.length === 1 ? '' : 's'}.`
                   : `You have answered ${answeredCount}/${allQuestions.length} questions.`}
               </p>
               {!isWriting && answeredCount < allQuestions.length && (

@@ -366,7 +366,9 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                   const isPdfDirect = t.displayMode === 'pdf_direct';
                   const itemCount =
                     t.skill === 'writing'
-                      ? `${(t.tasks || []).length} Tasks`
+                      ? (t.tasks || []).length === 1
+                        ? `Task ${t.tasks[0]?.taskNumber || (/task\s*2/i.test(t.tasks[0]?.title || '') ? 2 : 1)} Only`
+                        : 'Task 1 & Task 2'
                       : t.skill === 'speaking'
                         ? `${(t.speakingParts || []).length || 3} Parts`
                         : isPdfDirect

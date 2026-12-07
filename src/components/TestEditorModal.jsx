@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Plus,
   Trash2,
@@ -77,6 +77,35 @@ function createBlankGroup(type = 'tfng', startNum = 1) {
   };
 }
 
+function createWritingTask(taskNumber = 1) {
+  const isTask1 = Number(taskNumber) === 1;
+  return {
+    id: `wt${isTask1 ? 1 : 2}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    taskNumber: isTask1 ? 1 : 2,
+    title: isTask1 ? 'Writing Task 1' : 'Writing Task 2',
+    suggestedMinutes: isTask1 ? 20 : 40,
+    minWords: isTask1 ? 150 : 250,
+    prompt: '',
+    imageUrl: '',
+    sampleAnswer: ''
+  };
+}
+
+function getWritingScope(tasks = []) {
+  const nums = new Set(
+    (tasks || []).map((t, idx) => {
+      if (t.taskNumber === 1 || t.taskNumber === 2) return t.taskNumber;
+      if (/task\s*2/i.test(t.title || '')) return 2;
+      if (/task\s*1/i.test(t.title || '')) return 1;
+      return idx === 0 ? 1 : 2;
+    })
+  );
+  if (nums.has(1) && nums.has(2)) return 'both';
+  if (nums.has(1)) return 'task1';
+  if (nums.has(2)) return 'task2';
+  return 'both';
+}
+
 function createBlankBySkill(skill, displayMode = 'structured') {
   const base = {
     title: '',
@@ -129,28 +158,7 @@ function createBlankBySkill(skill, displayMode = 'structured') {
   if (skill === 'writing') {
     return {
       ...base,
-      tasks: [
-        {
-          id: `wt1-${Date.now()}`,
-          taskNumber: 1,
-          title: 'Writing Task 1',
-          suggestedMinutes: 20,
-          minWords: 150,
-          prompt: '',
-          imageUrl: '',
-          sampleAnswer: ''
-        },
-        {
-          id: `wt2-${Date.now() + 1}`,
-          taskNumber: 2,
-          title: 'Writing Task 2',
-          suggestedMinutes: 40,
-          minWords: 250,
-          prompt: '',
-          imageUrl: '',
-          sampleAnswer: ''
-        }
-      ]
+      tasks: [createWritingTask(1), createWritingTask(2)]
     };
   }
   return {
@@ -238,7 +246,75 @@ export default function TestEditorModal({
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [parsingDirectAns, setParsingDirectAns] = useState(false);
 
+  // Preserve drafted Task 1 / Task 2 content when switching Writing scope
+  const writingTaskCacheRef = useRef({});
+
   const isDirectPdf = form.displayMode === 'pdf_direct';
+  const writingScope = form.skill === 'writing' ? getWritingScope(form.tasks) : 'both';
+
+  const handleWritingScopeChange = (nextScope) => {
+    setForm((prev) => {
+      const currentTasks = prev.tasks || [];
+      currentTasks.forEach((t, idx) => {
+        const num = t.taskNumber === 2 || /task\s*2/i.test(t.title || '') ? 2 : t.taskNumber === 1 || /task\s*1/i.test(t.title || '') ? 1 : idx + 1;
+        writingTaskCacheRef.current[num] = { ...t, taskNumber: num };
+      });
+
+      const getOrCreate = (num) => writingTaskCacheRef.current[num] || createWritingTask(num);
+      const nextTasks =
+        nextScope === 'task1'
+          ? [getOrCreate(1)]
+          : nextScope === 'task2'
+            ? [getOrCreate(2)]
+            : [getOrCreate(1), getOrCreate(2)];
+
+      const suggestedDuration = nextScope === 'task1' ? 20 : nextScope === 'task2' ? 40 : 60;
+      const shouldAutoAdjustDuration = [20, 40, 60].includes(Number(prev.durationMinutes));
+
+      return {
+        ...prev,
+        tasks: nextTasks,
+        durationMinutes: shouldAutoAdjustDuration ? suggestedDuration : prev.durationMinutes
+      };
+    });
+  };
+
+  const writingScopeSelector = (
+    <div
+      style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 10,
+        padding: '10px 14px',
+        background: '#f1f5f9',
+        border: '1px solid #cbd5e1',
+        borderRadius: 8,
+        marginBottom: 14
+      }}
+    >
+      <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--navy)' }}>
+        Writing Tasks Included:
+      </span>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {[
+          { id: 'both', label: 'Task 1 & Task 2 (60m)' },
+          { id: 'task1', label: 'Task 1 Only (20m)' },
+          { id: 'task2', label: 'Task 2 Only (40m)' }
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            className={`btn btn-sm ${writingScope === opt.id ? 'btn-primary' : 'btn-outline'}`}
+            onClick={() => handleWritingScopeChange(opt.id)}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   const handleSkillChange = (nextSkill) => {
     if (isEditing) return;
@@ -923,8 +999,9 @@ export default function TestEditorModal({
               {form.skill === 'writing' && (
                 <div style={{ marginTop: 12 }}>
                   <p style={{ fontSize: 13, color: '#334155', margin: '0 0 10px 0' }}>
-                    Students will read the Writing PDF on the left and type Task 1 & Task 2 essays on the right with live word counts.
+                    Students will read the Writing PDF on the left and type their essay response(s) on the right with live word counts.
                   </p>
+                  {writingScopeSelector}
                   {(form.tasks || []).map((task, idx) => (
                     <div key={task.id || idx} style={{ background: '#fff', padding: 12, borderRadius: 8, border: '1px solid #cbd5e1', marginBottom: 10 }}>
                       <div className="form-row">
@@ -1308,7 +1385,8 @@ export default function TestEditorModal({
 
               {form.skill === 'writing' && (
                 <div>
-                  <h3 style={{ margin: '0 0 12px 0', color: 'var(--navy)' }}>Writing Task 1 & Task 2 Prompts</h3>
+                  <h3 style={{ margin: '0 0 12px 0', color: 'var(--navy)' }}>Writing Task Prompts</h3>
+                  {writingScopeSelector}
                   {(form.tasks || []).map((task, idx) => (
                     <div key={task.id || idx} className="card card-pad" style={{ marginBottom: 14, background: '#f8fafc' }}>
                       <h4 style={{ margin: '0 0 10px 0', color: 'var(--navy)' }}>{task.title}</h4>

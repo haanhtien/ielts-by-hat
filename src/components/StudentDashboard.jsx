@@ -354,7 +354,9 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                       const isPdfDirect = test.displayMode === 'pdf_direct';
                       const detailLabel =
                         test.skill === 'writing'
-                          ? `${(test.tasks || []).length} Tasks`
+                          ? (test.tasks || []).length === 1
+                            ? `Task ${test.tasks[0]?.taskNumber || (/task\s*2/i.test(test.tasks[0]?.title || '') ? 2 : 1)} Only`
+                            : 'Task 1 & Task 2'
                           : test.skill === 'speaking'
                             ? `${(test.speakingParts || []).length || 3} Parts (Notes & Audio)`
                             : isPdfDirect

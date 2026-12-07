@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GraduationCap, UserCheck, LogIn, UserPlus, KeyRound, ShieldCheck } from 'lucide-react';
+import { GraduationCap, UserCheck, LogIn, UserPlus, KeyRound } from 'lucide-react';
 import { loginAccount, registerAccount, setStoredToken } from '../api.js';
 
 export default function AuthScreen({ onAuthenticated }) {
@@ -182,7 +182,7 @@ export default function AuthScreen({ onAuthenticated }) {
             {tab === 'register' && role === 'teacher' && (
               <div className="form-group">
                 <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <KeyRound size={14} /> Teacher Invite Code (Default: <code>HAT2026</code>)
+                  <KeyRound size={14} /> Teacher Invite Code
                 </label>
                 <input
                   type="text"
@@ -214,47 +214,6 @@ export default function AuthScreen({ onAuthenticated }) {
                   : `Create ${role === 'teacher' ? 'Teacher' : 'Student'} Account`}
             </button>
           </form>
-
-          {/* Quick Demo Credentials */}
-          {tab === 'login' && (
-            <div
-              style={{
-                marginTop: 18,
-                padding: 12,
-                background: '#f8fafc',
-                border: '1px solid var(--border)',
-                borderRadius: 8,
-                fontSize: 12.5,
-                color: '#475569'
-              }}
-            >
-              <div style={{ fontWeight: 700, color: 'var(--navy)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                <ShieldCheck size={14} /> Quick Demo Accounts:
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => {
-                    setEmail('teacher@ieltsbyhat.com');
-                    setPassword('teacher123');
-                  }}
-                >
-                  Fill Teacher Demo
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => {
-                    setEmail('student@ieltsbyhat.com');
-                    setPassword('student123');
-                  }}
-                >
-                  Fill Student Demo
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>
