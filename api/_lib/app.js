@@ -85,7 +85,7 @@ function getPartAllQuestions(part) {
   return part.questions || [];
 }
 
-function stripAnswersFromTest(test) {
+function stripAnswersFromTest(test, { includeTranscript = false } = {}) {
   const clone = JSON.parse(JSON.stringify(test));
   if (Array.isArray(clone.parts)) {
     clone.parts.forEach((p) => {
@@ -120,9 +120,44 @@ function stripAnswersFromTest(test) {
     });
   }
   delete clone.answerPdfUrl;
-  delete clone.transcript;
+  if (!includeTranscript) {
+    delete clone.transcript;
+    delete clone.transcriptUrl;
+    delete clone.transcriptFileName;
+  }
   return clone;
 }
+
+function attachSubmissionResources(sub, db) {
+  if (!sub) return sub;
+  const test = (db.tests || []).find((t) => t.id === sub.testId);
+  const existing = sub.resources || {};
+  const resources = {
+    displayMode: test?.displayMode || existing.displayMode || 'structured',
+    questionPdfUrl: test?.directPdfUrl || test?.sourcePdfUrl || existing.questionPdfUrl || '',
+    audioUrl: test?.audioUrl || existing.audioUrl || '',
+    transcriptUrl: test?.transcriptUrl || existing.transcriptUrl || '',
+    transcriptFileName: test?.transcriptFileName || existing.transcriptFileName || '',
+    transcriptText: test?.transcript || existing.transcriptText || ''
+  };
+  return { ...sub, resources };
+}
+
+const TFNG_YNNG_EQUIV = {
+  true: 'true',
+  t: 'true',
+  false: 'false',
+  f: 'false',
+  'not given': 'not given',
+  notgiven: 'not given',
+  ng: 'not given',
+  'n g': 'not given',
+  'n/g': 'not given',
+  yes: 'yes',
+  y: 'yes',
+  no: 'no',
+  n: 'no'
+};
 
 function normalizeAnswer(str) {
   return String(str || '')
@@ -130,6 +165,27 @@ function normalizeAnswer(str) {
     .toLowerCase()
     .replace(/[.,!?;:'"()]/g, '')
     .replace(/\s+/g, ' ');
+}
+
+function canonicalizeTfngYnng(raw) {
+  const cleaned = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[.,!?;:'"()\-–—]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return TFNG_YNNG_EQUIV[cleaned] || null;
+}
+
+function stripOrderNotes(raw) {
+  return String(raw || '')
+    .replace(/\((?:in\s+either\s+order|in\s+any\s+order|any\s+order|either\s+order|both\s+required[^)]*)\)/gi, '')
+    .replace(/\b(?:in\s+either\s+order|in\s+any\s+order)\b/gi, '')
+    .trim();
+}
+
+function isNotGivenShorthand(raw) {
+  return /^n[\s./\-–—]*g$/i.test(String(raw || '').trim());
 }
 
 function extractLeadingCode(str) {
@@ -141,17 +197,240 @@ function extractLeadingCode(str) {
   return normalizeAnswer(s);
 }
 
-function parseMultiLetters(val) {
+function parseMultiLetters(val, { allowContiguous = true, allowPipe = false, requireMultiple = false } = {}) {
   if (Array.isArray(val)) {
-    return [...new Set(val.map((v) => extractLeadingCode(v)).filter(Boolean))].sort();
+    const out = [...new Set(val.map((v) => extractLeadingCode(v)).filter((c) => /^[a-z]$/.test(c)))].sort();
+    return requireMultiple && out.length < 2 ? [] : out;
   }
-  const s = String(val || '').trim();
-  if (!s) return [];
-  const parts = s
-    .split(/[\s,|/&]+|\band\b/i)
-    .map((x) => extractLeadingCode(x))
+  const s = stripOrderNotes(val);
+  if (!s || isNotGivenShorthand(s)) return [];
+
+  if (allowContiguous && /^[a-z]{2,5}$/i.test(s)) {
+    const out = [...new Set(s.toLowerCase().split(''))].sort();
+    return requireMultiple && out.length < 2 ? [] : out;
+  }
+
+  const sepRegex = allowPipe ? /[\s,|/&]+|\band\b/i : /[\s,&/]+|\band\b/i;
+  const rawParts = s
+    .split(sepRegex)
+    .map((x) => x.trim())
     .filter(Boolean);
-  return [...new Set(parts)].sort();
+  if (rawParts.length === 0) return [];
+
+  const codes = rawParts.map((x) => extractLeadingCode(x));
+  if (!codes.every((c) => /^[a-z]$/.test(c))) return [];
+
+  const uniqueSorted = [...new Set(codes)].sort();
+  if (requireMultiple && uniqueSorted.length < 2) return [];
+  return uniqueSorted;
+}
+
+function expandOptionalParentheses(raw) {
+  const s = String(raw || '').trim();
+  if (!s.includes('(') || !s.includes(')')) return [s];
+
+  const groups = [];
+  const regex = /\(([^()]+)\)/g;
+  let match;
+  let lastIdx = 0;
+  while ((match = regex.exec(s)) !== null && groups.length < 6) {
+    groups.push({
+      prefix: s.slice(lastIdx, match.index),
+      optional: match[1]
+    });
+    lastIdx = match.index + match[0].length;
+  }
+  if (groups.length === 0) return [s];
+  const suffix = s.slice(lastIdx);
+
+  let variants = [''];
+  for (const g of groups) {
+    const next = [];
+    for (const base of variants) {
+      next.push(`${base}${g.prefix}${g.optional}`);
+      next.push(`${base}${g.prefix}`);
+    }
+    variants = next;
+  }
+  return [...new Set(variants.map((v) => `${v}${suffix}`.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+}
+
+function matchesSingleAnswer(rawUser, expectedRaw, qType, codeMatchTypes) {
+  const userNorm = normalizeAnswer(rawUser);
+  if (!userNorm) return false;
+
+  const rawAlternatives = String(expectedRaw || '')
+    .split('|')
+    .flatMap((a) => expandOptionalParentheses(a))
+    .map((a) => a.trim())
+    .filter(Boolean);
+
+  const acceptedNorms = rawAlternatives.map((a) => normalizeAnswer(a)).filter(Boolean);
+  if (acceptedNorms.includes(userNorm)) return true;
+
+  // Official IELTS accepts T / F / NG and Y / N / NG abbreviations
+  const allowTfngShortcuts =
+    qType === 'tfng' ||
+    qType === 'ynng' ||
+    qType === 'pdf_direct' ||
+    acceptedNorms.some((a) => a === 'not given' || a === 'ng' || a === 'n/g');
+
+  if (allowTfngShortcuts) {
+    const userCanon = canonicalizeTfngYnng(rawUser);
+    if (userCanon) {
+      const expectedCanons = rawAlternatives.map((a) => canonicalizeTfngYnng(a)).filter(Boolean);
+      if (expectedCanons.includes(userCanon)) return true;
+    }
+  }
+
+  if (
+    qType === 'pdf_direct' ||
+    codeMatchTypes.has(qType) ||
+    qType === 'summary_completion' ||
+    qType === 'diagram_label'
+  ) {
+    const userCode = extractLeadingCode(rawUser);
+    const acceptedCodes = rawAlternatives.map((a) => extractLeadingCode(a)).filter(Boolean);
+    if (userCode && acceptedCodes.includes(userCode)) return true;
+  }
+
+  return false;
+}
+
+function scoreMultiAnswerBox(expected, rawUser, fallbackMax = 2) {
+  const given = parseMultiLetters(rawUser, { allowContiguous: true, allowPipe: true });
+  const maxPts = Math.max(1, expected.length || Number(fallbackMax) || 2);
+  const matched = given.filter((g) => expected.includes(g)).length;
+  const excess = Math.max(0, given.length - maxPts);
+  const earned = Math.max(0, Math.min(maxPts, matched) - excess);
+  const isFullyCorrect = expected.length > 0 && matched === expected.length && given.length === expected.length;
+  return { earned, maxPts, isFullyCorrect };
+}
+
+function gradeQuestionSequence(items, userAnswers, codeMatchTypes) {
+  const details = [];
+  let correctCount = 0;
+  let totalPoints = 0;
+
+  let i = 0;
+  while (i < items.length) {
+    const item = items[i];
+    const qType = item.type || 'fill_blank';
+    const expectedRaw = String(item.answer || '').trim();
+
+    // 1. Check for shared consecutive multi-answer boxes (e.g. Q21="B, E" & Q22="B, E" in either order)
+    if (qType !== 'mcq_multi') {
+      const sharedSet = parseMultiLetters(expectedRaw, {
+        allowContiguous: false,
+        allowPipe: true,
+        requireMultiple: true
+      });
+      const k = sharedSet.length;
+      if (k >= 2 && i + k <= items.length) {
+        const keySig = sharedSet.join(',');
+        let allMatch = true;
+        for (let j = 1; j < k; j++) {
+          if (items[i + j].type === 'mcq_multi') {
+            allMatch = false;
+            break;
+          }
+          const nextSet = parseMultiLetters(items[i + j].answer, {
+            allowContiguous: false,
+            allowPipe: true,
+            requireMultiple: true
+          });
+          if (nextSet.join(',') !== keySig) {
+            allMatch = false;
+            break;
+          }
+        }
+
+        if (allMatch) {
+          const remaining = new Set(sharedSet);
+          const displayExpected = `${sharedSet.map((c) => c.toUpperCase()).join(', ')} (any order)`;
+          for (let j = 0; j < k; j++) {
+            const cur = items[i + j];
+            const rawUser = userAnswers[cur.id] ?? '';
+            const given = parseMultiLetters(rawUser, { allowContiguous: true, allowPipe: true });
+            totalPoints += 1;
+
+            let isCorrect = false;
+            if (given.length === 1 && remaining.has(given[0])) {
+              remaining.delete(given[0]);
+              isCorrect = true;
+            } else if (given.length === k && given.every((g) => sharedSet.includes(g))) {
+              const unused = given.find((g) => remaining.has(g));
+              if (unused) {
+                remaining.delete(unused);
+                isCorrect = true;
+              }
+            }
+
+            if (isCorrect) correctCount += 1;
+            details.push({
+              questionId: cur.id,
+              number: cur.number,
+              prompt: cur.prompt,
+              type: cur.type,
+              userAnswer: Array.isArray(rawUser) ? rawUser.join(', ') : String(rawUser || ''),
+              correctAnswer: displayExpected,
+              isCorrect,
+              explanation: cur.explanation || ''
+            });
+          }
+          i += k;
+          continue;
+        }
+      }
+    }
+
+    const rawUser = userAnswers[item.id] ?? '';
+
+    // 2. Explicit mcq_multi OR single combined multi-letter box (e.g. "B, E", "B & E", "B and E", "B E")
+    const multiExpected =
+      qType === 'mcq_multi'
+        ? parseMultiLetters(expectedRaw, { allowContiguous: true, allowPipe: true })
+        : !expectedRaw.includes('|')
+          ? parseMultiLetters(expectedRaw, { allowContiguous: false, allowPipe: false, requireMultiple: true })
+          : [];
+
+    if (qType === 'mcq_multi' || multiExpected.length >= 2) {
+      const { earned, maxPts, isFullyCorrect } = scoreMultiAnswerBox(multiExpected, rawUser, item.maxSelect);
+      correctCount += earned;
+      totalPoints += maxPts;
+      details.push({
+        questionId: item.id,
+        number: item.number,
+        prompt: item.prompt,
+        type: qType,
+        userAnswer: Array.isArray(rawUser) ? rawUser.join(', ') : String(rawUser || ''),
+        correctAnswer: multiExpected.map((c) => c.toUpperCase()).join(', ') || expectedRaw,
+        isCorrect: isFullyCorrect,
+        partialScore: `${earned}/${maxPts}`,
+        explanation: item.explanation || ''
+      });
+      i += 1;
+      continue;
+    }
+
+    // 3. Standard single-answer question (with T/F/NG, Y/N/NG & code-matching support)
+    totalPoints += 1;
+    const isCorrect = matchesSingleAnswer(rawUser, expectedRaw, qType, codeMatchTypes);
+    if (isCorrect) correctCount += 1;
+    details.push({
+      questionId: item.id,
+      number: item.number,
+      prompt: item.prompt,
+      type: qType,
+      userAnswer: Array.isArray(rawUser) ? rawUser.join(', ') : String(rawUser || ''),
+      correctAnswer: expectedRaw,
+      isCorrect,
+      explanation: item.explanation || ''
+    });
+    i += 1;
+  }
+
+  return { correctCount, totalPoints, details };
 }
 
 function convertToIeltsBand(correct, total) {
@@ -174,10 +453,6 @@ function convertToIeltsBand(correct, total) {
 }
 
 function gradeObjectiveTest(test, userAnswers = {}) {
-  const details = [];
-  let correctCount = 0;
-  let totalPoints = 0;
-
   const codeMatchTypes = new Set([
     'mcq',
     'matching',
@@ -188,58 +463,15 @@ function gradeObjectiveTest(test, userAnswers = {}) {
   ]);
 
   if (test.displayMode === 'pdf_direct' && Array.isArray(test.answerSheet)) {
-    test.answerSheet.forEach((item) => {
-      const rawUser = userAnswers[item.id] ?? '';
-      const expectedRaw = String(item.answer || '').trim();
-      if (/,/.test(expectedRaw) && !expectedRaw.includes('|')) {
-        const expected = parseMultiLetters(expectedRaw);
-        const given = parseMultiLetters(rawUser);
-        const maxPts = Math.max(1, expected.length);
-        const matched = given.filter((g) => expected.includes(g)).length;
-        const isFullyCorrect = expected.length > 0 && matched === expected.length && given.length === expected.length;
-        correctCount += Math.min(maxPts, matched);
-        totalPoints += maxPts;
-        details.push({
-          questionId: item.id,
-          number: item.number,
-          prompt: `Question ${item.number} (PDF Test)`,
-          type: 'pdf_direct',
-          userAnswer: String(rawUser || ''),
-          correctAnswer: expectedRaw,
-          isCorrect: isFullyCorrect,
-          explanation: item.explanation || ''
-        });
-        return;
-      }
-
-      totalPoints += 1;
-      const acceptedList = expectedRaw
-        .split('|')
-        .map((a) => normalizeAnswer(a))
-        .filter(Boolean);
-      const userNorm = normalizeAnswer(rawUser);
-      let isCorrect = userNorm !== '' && acceptedList.includes(userNorm);
-      if (!isCorrect && userNorm) {
-        const userCode = extractLeadingCode(rawUser);
-        const acceptedCodes = expectedRaw
-          .split('|')
-          .map((a) => extractLeadingCode(a))
-          .filter(Boolean);
-        if (acceptedCodes.includes(userCode)) isCorrect = true;
-      }
-      if (isCorrect) correctCount += 1;
-      details.push({
-        questionId: item.id,
-        number: item.number,
-        prompt: `Question ${item.number} (PDF Test)`,
-        type: 'pdf_direct',
-        userAnswer: String(rawUser || ''),
-        correctAnswer: expectedRaw,
-        isCorrect,
-        explanation: item.explanation || ''
-      });
-    });
-
+    const items = test.answerSheet.map((item) => ({
+      id: item.id,
+      number: item.number,
+      prompt: `Question ${item.number} (PDF Test)`,
+      type: 'pdf_direct',
+      answer: item.answer,
+      explanation: item.explanation || ''
+    }));
+    const { correctCount, totalPoints, details } = gradeQuestionSequence(items, userAnswers, codeMatchTypes);
     return {
       correct: correctCount,
       total: totalPoints,
@@ -248,72 +480,22 @@ function gradeObjectiveTest(test, userAnswers = {}) {
     };
   }
 
+  const allItems = [];
   (test.parts || []).forEach((part) => {
-    const questions = getPartAllQuestions(part);
-    questions.forEach((q) => {
-      const qType = q.type || q._groupType || 'fill_blank';
-      const rawUser = userAnswers[q.id] ?? '';
-
-      if (qType === 'mcq_multi') {
-        const expected = parseMultiLetters(q.answer);
-        const given = parseMultiLetters(rawUser);
-        const maxPts = Math.max(1, expected.length || Number(q.maxSelect) || 2);
-        const matched = given.filter((g) => expected.includes(g)).length;
-        const isFullyCorrect = expected.length > 0 && matched === expected.length && given.length === expected.length;
-        correctCount += Math.min(maxPts, matched);
-        totalPoints += maxPts;
-
-        details.push({
-          questionId: q.id,
-          number: q.number,
-          prompt: q.prompt,
-          type: qType,
-          userAnswer: Array.isArray(rawUser) ? rawUser.join(', ') : String(rawUser || ''),
-          correctAnswer: expected.map((c) => c.toUpperCase()).join(', ') || q.answer,
-          isCorrect: isFullyCorrect,
-          partialScore: `${Math.min(maxPts, matched)}/${maxPts}`,
-          explanation: q.explanation || ''
-        });
-        return;
-      }
-
-      totalPoints += 1;
-      const acceptedList = String(q.answer || '')
-        .split('|')
-        .map((a) => normalizeAnswer(a))
-        .filter(Boolean);
-
-      const userNorm = normalizeAnswer(rawUser);
-      let isCorrect = userNorm !== '' && acceptedList.includes(userNorm);
-
-      if (!isCorrect && userNorm) {
-        const userCode = extractLeadingCode(rawUser);
-        const acceptedCodes = String(q.answer || '')
-          .split('|')
-          .map((a) => extractLeadingCode(a))
-          .filter(Boolean);
-
-        if (codeMatchTypes.has(qType) || qType === 'summary_completion' || qType === 'diagram_label') {
-          if (acceptedCodes.includes(userCode)) {
-            isCorrect = true;
-          }
-        }
-      }
-
-      if (isCorrect) correctCount += 1;
-      details.push({
-        questionId: q.id,
+    getPartAllQuestions(part).forEach((q) => {
+      allItems.push({
+        id: q.id,
         number: q.number,
         prompt: q.prompt,
-        type: qType,
-        userAnswer: rawUser,
-        correctAnswer: q.answer,
-        isCorrect,
+        type: q.type || q._groupType || 'fill_blank',
+        maxSelect: q.maxSelect,
+        answer: q.answer,
         explanation: q.explanation || ''
       });
     });
   });
 
+  const { correctCount, totalPoints, details } = gradeQuestionSequence(allItems, userAnswers, codeMatchTypes);
   return {
     correct: correctCount,
     total: totalPoints,
@@ -477,6 +659,99 @@ app.get('/api/users', async (req, res, next) => {
     res.json((db.users || []).map(sanitizeUser));
   } catch (err) {
     next(err);
+  }
+});
+
+// ==================== GOOGLE DRIVE STREAMING PROXY (RANGE-CHUNKED FOR VERCEL) ====================
+const GDRIVE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunks (safely under Vercel 4.5 MB response limit)
+
+async function fetchGoogleDriveRange(fileId, rangeHeader) {
+  const baseUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+  };
+  if (rangeHeader) headers.Range = rangeHeader;
+
+  let upstream = await fetch(baseUrl, { headers, redirect: 'follow' });
+  const ctype = (upstream.headers.get('content-type') || '').toLowerCase();
+
+  // Handle Google Drive large-file confirmation HTML if ever returned
+  if (upstream.ok && ctype.includes('text/html')) {
+    const html = await upstream.text();
+    const uuidMatch = html.match(/name="uuid"\s+value="([^"]+)"/i);
+    if (uuidMatch?.[1]) {
+      const confirmUrl = `${baseUrl}&uuid=${encodeURIComponent(uuidMatch[1])}`;
+      upstream = await fetch(confirmUrl, { headers, redirect: 'follow' });
+    } else {
+      return { errorStatus: 403, errorMessage: 'Google Drive file is private. Set sharing to "Anyone with the link (Viewer)".' };
+    }
+  }
+
+  return { upstream };
+}
+
+app.get('/api/media/gdrive/:fileId', async (req, res) => {
+  try {
+    const fileId = String(req.params.fileId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
+      return res.status(400).json({ error: 'Invalid Google Drive file ID.' });
+    }
+
+    // Clamp every response to <= 2 MB using HTTP Range so even 100 MB MP3s stream smoothly on Vercel
+    let start = 0;
+    let end = GDRIVE_CHUNK_BYTES - 1;
+    const reqRange = req.headers.range;
+    if (reqRange) {
+      const m = String(reqRange).match(/bytes=(\d+)-(\d*)/i);
+      if (m) {
+        start = parseInt(m[1], 10) || 0;
+        const requestedEnd = m[2] ? parseInt(m[2], 10) : start + GDRIVE_CHUNK_BYTES - 1;
+        end = Math.min(requestedEnd, start + GDRIVE_CHUNK_BYTES - 1);
+      }
+    }
+
+    const { upstream, errorStatus, errorMessage } = await fetchGoogleDriveRange(
+      fileId,
+      `bytes=${start}-${end}`
+    );
+
+    if (errorStatus) {
+      return res.status(errorStatus).json({ error: errorMessage });
+    }
+
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.status(upstream.status === 404 ? 404 : 502).json({
+        error:
+          upstream.status === 404
+            ? 'Google Drive file not found or not shared publicly.'
+            : `Unable to stream Google Drive file (HTTP ${upstream.status}).`
+      });
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
+    if (contentType.toLowerCase().includes('text/html')) {
+      return res.status(403).json({
+        error: 'Google Drive file is private. Set sharing to "Anyone with the link (Viewer)".'
+      });
+    }
+
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    const contentRange = upstream.headers.get('content-range');
+
+    res.setHeader('Content-Type', contentType.includes('octet-stream') ? 'audio/mpeg' : contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Content-Length', buffer.length);
+
+    if (upstream.status === 206 && contentRange) {
+      res.setHeader('Content-Range', contentRange);
+      return res.status(206).send(buffer);
+    }
+
+    return res.status(200).send(buffer);
+  } catch (err) {
+    console.error('[Google Drive Stream Proxy Error]', err);
+    return res.status(502).json({ error: `Google Drive audio stream failed: ${err.message}` });
   }
 });
 
@@ -753,7 +1028,8 @@ app.get('/api/tests', async (req, res, next) => {
       list = list.filter((t) => t.category === category || t.category === 'both');
     }
 
-    res.json(teacher ? list : list.map(stripAnswersFromTest));
+    const includeTranscript = category === 'practice';
+    res.json(teacher ? list : list.map((t) => stripAnswersFromTest(t, { includeTranscript })));
   } catch (err) {
     next(err);
   }
@@ -764,7 +1040,8 @@ app.get('/api/tests/:id', async (req, res, next) => {
     const db = await readDb();
     const test = db.tests.find((t) => t.id === req.params.id);
     if (!test) return res.status(404).json({ error: 'Test not found.' });
-    res.json(isTeacherRequest(req, db) ? test : stripAnswersFromTest(test));
+    const forcePaper = req.query.paper === '1';
+    res.json(isTeacherRequest(req, db) && !forcePaper ? test : stripAnswersFromTest(test));
   } catch (err) {
     next(err);
   }
@@ -894,7 +1171,7 @@ app.post('/api/submissions', async (req, res, next) => {
 
     db.submissions.unshift(submission);
     await writeDb(db);
-    res.status(201).json(submission);
+    res.status(201).json(attachSubmissionResources(submission, db));
   } catch (err) {
     next(err);
   }
@@ -923,7 +1200,7 @@ app.get('/api/submissions', async (req, res, next) => {
     if (mode && mode !== 'all') {
       list = list.filter((s) => s.mode === mode);
     }
-    res.json(list);
+    res.json(list.map((s) => attachSubmissionResources(s, db)));
   } catch (err) {
     next(err);
   }
@@ -934,7 +1211,7 @@ app.get('/api/submissions/:id', async (req, res, next) => {
     const db = await readDb();
     const sub = db.submissions.find((s) => s.id === req.params.id);
     if (!sub) return res.status(404).json({ error: 'Submission not found.' });
-    res.json(sub);
+    res.json(attachSubmissionResources(sub, db));
   } catch (err) {
     next(err);
   }
@@ -966,7 +1243,7 @@ app.put('/api/submissions/:id/grade', async (req, res, next) => {
       gradedAt: nextStatus === 'graded' ? new Date().toISOString() : prev.gradedAt ?? null
     };
     await writeDb(db);
-    res.json(db.submissions[idx]);
+    res.json(attachSubmissionResources(db.submissions[idx], db));
   } catch (err) {
     next(err);
   }

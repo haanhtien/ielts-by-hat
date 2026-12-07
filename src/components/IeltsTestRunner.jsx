@@ -19,6 +19,7 @@ import {
 import ExamLockdownGuard, { MAX_VIOLATIONS } from './ExamLockdownGuard.jsx';
 import HighlightableText from './HighlightableText.jsx';
 import { submitTestAttempt } from '../api.js';
+import { resolveAudioPlaybackUrl, resolvePdfEmbedUrl } from '../utils/media.js';
 import {
   getPartGroups,
   getPartQuestions,
@@ -339,7 +340,7 @@ export default function IeltsTestRunner({
         <div className="cd-audio-bar">
           <audio
             ref={audioRef}
-            src={test.audioUrl}
+            src={resolveAudioPlaybackUrl(test.audioUrl)}
             onTimeUpdate={(e) => setAudioCurrent(e.currentTarget.currentTime)}
             onLoadedMetadata={(e) => setAudioDuration(e.currentTarget.duration || 0)}
             onEnded={() => {
@@ -469,7 +470,7 @@ export default function IeltsTestRunner({
             <div className="cd-pane" style={{ width: `${Math.max(splitPercent, 45)}%`, padding: 0, display: 'flex', flexDirection: 'column' }}>
               <iframe
                 title="IELTS Question PDF"
-                src={`${test.directPdfUrl}#toolbar=1&navpanes=0`}
+                src={resolvePdfEmbedUrl(test.directPdfUrl)}
                 style={{ width: '100%', height: '100%', border: 'none', flex: 1 }}
               />
             </div>
@@ -658,7 +659,7 @@ export default function IeltsTestRunner({
               {isDirectPdf ? (
                 <iframe
                   title="IELTS Writing PDF"
-                  src={`${test.directPdfUrl}#toolbar=1&navpanes=0`}
+                  src={resolvePdfEmbedUrl(test.directPdfUrl)}
                   style={{ width: '100%', height: '100%', border: 'none', flex: 1 }}
                 />
               ) : (

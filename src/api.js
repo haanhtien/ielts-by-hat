@@ -87,6 +87,15 @@ export async function fetchTests({ skill = 'all', category = 'all' } = {}) {
   return res.json();
 }
 
+export async function fetchTestPaper(testId) {
+  const res = await fetch(`${API_BASE}/tests/${testId}?paper=1`, {
+    headers: authHeaders(false)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load test paper.');
+  return data;
+}
+
 export async function createTest(payload) {
   const res = await fetch(`${API_BASE}/tests`, {
     method: 'POST',
@@ -119,42 +128,90 @@ export async function deleteTest(id) {
   return data;
 }
 
+function inferContentType(file, filename) {
+  if (file?.type && file.type !== 'application/octet-stream') {
+    if (file.type === 'audio/mp3') return 'audio/mpeg';
+    return file.type;
+  }
+  const ext = String(filename || file?.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+  const map = {
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+    webm: 'audio/webm',
+    pdf: 'application/pdf',
+    txt: 'text/plain',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    svg: 'image/svg+xml'
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
 export async function uploadFile(file, filename) {
   const finalName = filename || file.name || 'upload.bin';
-  const contentType = file.type || 'application/octet-stream';
+  const contentType = inferContentType(file, finalName);
 
-  // Try direct-to-Supabase signed upload first (bypasses Vercel 4.5MB limit for MP3/PDF/WebM!)
-  try {
-    const signRes = await fetch(`${API_BASE}/upload/signed-url`, {
-      method: 'POST',
-      headers: authHeaders(true),
-      body: JSON.stringify({ filename: finalName, contentType })
-    });
-    if (signRes.ok) {
-      const signData = await signRes.json();
-      if (signData.mode === 'supabase' && signData.signedUrl) {
-        const putRes = await fetch(signData.signedUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': contentType },
-          body: file
-        });
-        if (!putRes.ok) {
-          throw new Error(`Direct storage upload failed (HTTP ${putRes.status}).`);
+  // Try direct-to-Supabase signed upload first (bypasses Vercel 4.5MB limit!)
+  const signRes = await fetch(`${API_BASE}/upload/signed-url`, {
+    method: 'POST',
+    headers: authHeaders(true),
+    body: JSON.stringify({ filename: finalName, contentType })
+  });
+
+  if (signRes.ok) {
+    const signData = await signRes.json();
+    if (signData.mode === 'supabase' && signData.signedUrl) {
+      // Match @supabase/storage-js uploadToSignedUrl exact FormData protocol
+      const fd = new FormData();
+      fd.append('cacheControl', '3600');
+      const typedFile =
+        file instanceof Blob && file.type !== contentType
+          ? new File([file], finalName, { type: contentType })
+          : file;
+      fd.append('', typedFile);
+
+      const putRes = await fetch(signData.signedUrl, {
+        method: 'PUT',
+        headers: { 'x-upsert': 'false' },
+        body: fd
+      });
+
+      if (!putRes.ok) {
+        const errText = await putRes.text().catch(() => '');
+        if (putRes.status === 413 || /maximum allowed size|payload too large|entity too large/i.test(errText)) {
+          throw new Error(
+            'File exceeds the 50 MB upload limit. Upload large audio/PDF files to Google Drive (Anyone with the link) and paste the link instead!'
+          );
         }
-        return {
-          url: signData.publicUrl,
-          filename: signData.path,
-          originalName: finalName,
-          mimetype: contentType,
-          size: file.size
-        };
+        throw new Error(`Storage upload failed (HTTP ${putRes.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`);
       }
+
+      return {
+        url: signData.publicUrl,
+        filename: signData.path,
+        originalName: finalName,
+        mimetype: contentType,
+        size: file.size
+      };
     }
-  } catch (err) {
-    if (String(err.message || '').includes('Direct storage upload failed')) throw err;
+  } else {
+    const errText = await signRes.text().catch(() => '');
+    let errMsg = `Failed to initialize upload (HTTP ${signRes.status}).`;
+    try {
+      const parsed = JSON.parse(errText);
+      if (parsed?.error) errMsg = parsed.error;
+    } catch {
+      // keep default
+    }
+    throw new Error(errMsg);
   }
 
-  // Local mode fallback
+  // Local mode fallback (non-Supabase local dev)
   const formData = new FormData();
   formData.append('file', file, finalName);
   const res = await fetch(`${API_BASE}/upload`, {
@@ -162,7 +219,16 @@ export async function uploadFile(file, filename) {
     headers: authHeaders(false),
     body: formData
   });
-  const data = await res.json();
+  const rawText = await res.text();
+  let data = {};
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    if (res.status === 413) {
+      throw new Error('File is too large for server upload. Please use a Google Drive share link instead!');
+    }
+    throw new Error(`File upload failed (HTTP ${res.status}).`);
+  }
   if (!res.ok) throw new Error(data.error || 'File upload failed.');
   return data;
 }

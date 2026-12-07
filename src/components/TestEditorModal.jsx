@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { createTest, updateTest, uploadFile, parsePdfToTest, parseAnswerKeyPdf } from '../api.js';
 import { QUESTION_TYPES, getQuestionTypeMeta, getPartGroups } from '../questionTypes.js';
+import { isGoogleDriveUrl, resolveAudioPlaybackUrl } from '../utils/media.js';
 
 function createBlankAnswerSheet(count = 13) {
   return Array.from({ length: count }, (_, i) => ({
@@ -118,6 +119,8 @@ function createBlankBySkill(skill, displayMode = 'structured') {
     directPdfUrl: '',
     audioUrl: '',
     transcript: '',
+    transcriptUrl: '',
+    transcriptFileName: '',
     answerSheet: skill === 'listening' || skill === 'reading' ? createBlankAnswerSheet(13) : []
   };
 
@@ -245,6 +248,7 @@ export default function TestEditorModal({
   const [bulkAnswerText, setBulkAnswerText] = useState('');
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [parsingDirectAns, setParsingDirectAns] = useState(false);
+  const [audioPreviewErr, setAudioPreviewErr] = useState('');
 
   // Preserve drafted Task 1 / Task 2 content when switching Writing scope
   const writingTaskCacheRef = useRef({});
@@ -386,6 +390,27 @@ export default function TestEditorModal({
     const lines = bulkAnswerText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const parsed = [];
     for (const line of lines) {
+      const pair = line.match(
+        /^(?:Questions?\s+|Q\.?\s*)?(\d{1,2})\s*(?:&|and|[-–—,])\s*(\d{1,2})\s*[.):\-–]?\s+(.+)$/i
+      );
+      if (pair) {
+        const n1 = parseInt(pair[1], 10);
+        const n2 = parseInt(pair[2], 10);
+        const cleanVal = pair[3]
+          .replace(/\((?:in\s+either\s+order|in\s+any\s+order|both\s+required[^)]*)\)/gi, '')
+          .trim();
+        if (n1 >= 1 && n2 >= n1 && n2 <= 60 && cleanVal) {
+          for (let num = n1; num <= n2; num++) {
+            parsed.push({
+              id: `ans-${num}-${Date.now()}-${Math.random().toString(36).slice(2, 4)}`,
+              number: num,
+              answer: cleanVal,
+              explanation: ''
+            });
+          }
+          continue;
+        }
+      }
       const m = line.match(/^(?:Q\.?\s*)?(\d{1,2})\s*[.):\-–]?\s+(.+)$/i);
       if (m) {
         parsed.push({
@@ -397,7 +422,7 @@ export default function TestEditorModal({
       }
     }
     if (parsed.length === 0) {
-      setError('No numbered answers detected. Paste one per line (e.g. 1. TRUE).');
+      setError('No numbered answers detected. Paste one per line (e.g. 1. TRUE or 21 & 22. B, E).');
       return;
     }
     parsed.sort((a, b) => a.number - b.number);
@@ -502,6 +527,35 @@ export default function TestEditorModal({
       setError(err.message);
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleUploadTranscriptFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setError('');
+    try {
+      const uploaded = await uploadFile(file, file.name);
+      let extractedTxt = '';
+      if (/\.txt$/i.test(file.name) || file.type === 'text/plain') {
+        try {
+          extractedTxt = await file.text();
+        } catch {
+          extractedTxt = '';
+        }
+      }
+      setForm((prev) => ({
+        ...prev,
+        transcriptUrl: uploaded.url,
+        transcriptFileName: file.name,
+        transcript: prev.transcript?.trim() ? prev.transcript : extractedTxt
+      }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+      e.target.value = '';
     }
   };
 
@@ -863,21 +917,108 @@ export default function TestEditorModal({
               <h4 style={{ margin: '0 0 12px 0', color: 'var(--navy)' }}>Listening Audio Track</h4>
               <div className="form-row">
                 <div className="form-group">
-                  <label>Upload Audio File (MP3, WAV, M4A, OGG)</label>
+                  <label>Paste Google Drive Link or Direct Audio URL (Recommended — 0 MB storage)</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                    value={form.audioUrl || ''}
+                    onChange={(e) => {
+                      setAudioPreviewErr('');
+                      setForm({ ...form, audioUrl: e.target.value });
+                    }}
+                  />
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                    On Google Drive: <strong>Share → Anyone with the link (Viewer)</strong> → Copy link &amp; paste here.
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label>Or Upload Audio File directly (MP3, WAV, M4A, max 50 MB)</label>
                   <label className="btn btn-outline btn-sm" style={{ display: 'inline-flex', width: 'fit-content' }}>
                     <Upload size={14} /> {uploading ? 'Uploading...' : 'Choose Audio File'}
                     <input type="file" accept="audio/*" hidden onChange={handleUploadAudio} />
                   </label>
                 </div>
-                <div className="form-group">
-                  <label>Or Paste Audio URL</label>
-                  <input type="text" className="form-control" placeholder="/uploads/..." value={form.audioUrl || ''} onChange={(e) => setForm({ ...form, audioUrl: e.target.value })} />
+              </div>
+              {form.audioUrl && isGoogleDriveUrl(form.audioUrl) && (
+                <div className="badge badge-practice" style={{ marginBottom: 8, padding: '6px 10px', borderRadius: 6 }}>
+                  ✓ Google Drive Audio connected — streams directly with 0 MB server storage
+                </div>
+              )}
+              {form.audioUrl && (
+                <audio
+                  key={resolveAudioPlaybackUrl(form.audioUrl)}
+                  controls
+                  src={resolveAudioPlaybackUrl(form.audioUrl)}
+                  style={{ width: '100%', marginBottom: 8 }}
+                  onCanPlay={() => setAudioPreviewErr('')}
+                  onError={() =>
+                    setAudioPreviewErr(
+                      isGoogleDriveUrl(form.audioUrl)
+                        ? 'Unable to load Google Drive audio. Make sure the file is shared as "Anyone with the link (Viewer)".'
+                        : 'Unable to load this audio URL. Please check the file or link.'
+                    )
+                  }
+                />
+              )}
+              {audioPreviewErr && (
+                <div className="badge badge-exam" style={{ width: '100%', padding: '8px 10px', borderRadius: 6, marginBottom: 10 }}>
+                  {audioPreviewErr}
+                </div>
+              )}
+
+              <div className="form-group">
+                <label>Audio Transcript File (Upload PDF/DOCX/TXT or paste Google Drive link)</label>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+                  <label className="btn btn-outline btn-sm" style={{ display: 'inline-flex', width: 'fit-content' }}>
+                    <FileUp size={14} /> {uploading ? 'Uploading...' : form.transcriptUrl ? 'Replace Transcript File' : 'Upload Transcript File'}
+                    <input
+                      type="file"
+                      accept=".pdf,.txt,.doc,.docx,application/pdf,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      hidden
+                      onChange={handleUploadTranscriptFile}
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    style={{ flex: 1, minWidth: 240, padding: '6px 10px', fontSize: 13 }}
+                    placeholder="Or paste Google Drive link for Transcript PDF/DOCX..."
+                    value={form.transcriptUrl || ''}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        transcriptUrl: e.target.value,
+                        transcriptFileName: e.target.value ? prev.transcriptFileName || 'Transcript' : ''
+                      }))
+                    }
+                  />
+                  {form.transcriptUrl && (
+                    <>
+                      <a
+                        href={form.transcriptUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-outline btn-sm"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={13} /> Open
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-sm"
+                        onClick={() => setForm((prev) => ({ ...prev, transcriptUrl: '', transcriptFileName: '' }))}
+                      >
+                        <Trash2 size={13} /> Remove
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
-              {form.audioUrl && <audio controls src={form.audioUrl} style={{ width: '100%', marginBottom: 10 }} />}
+
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label>Audio Transcript (optional — shown after submission)</label>
-                <textarea className="form-control" rows={2} value={form.transcript || ''} onChange={(e) => setForm({ ...form, transcript: e.target.value })} />
+                <label>Or Paste Audio Transcript Text (optional — viewable &amp; downloadable as PDF)</label>
+                <textarea className="form-control" rows={3} value={form.transcript || ''} onChange={(e) => setForm({ ...form, transcript: e.target.value })} />
               </div>
             </div>
           )}
@@ -890,15 +1031,23 @@ export default function TestEditorModal({
               </h3>
 
               <div className="form-group">
-                <label>Question PDF File * (Displayed directly to students)</label>
+                <label>Question PDF File * (Upload PDF or paste Google Drive PDF link)</label>
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                   <label className="btn btn-teal btn-sm">
                     <Upload size={14} /> {uploading ? 'Uploading...' : form.directPdfUrl ? 'Replace Question PDF' : 'Upload Question PDF'}
                     <input type="file" accept="application/pdf,.pdf" hidden onChange={handleUploadDirectPdf} />
                   </label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    style={{ flex: 1, minWidth: 240, padding: '6px 10px', fontSize: 13 }}
+                    placeholder="Or paste Google Drive PDF link (0 MB server storage)..."
+                    value={form.directPdfUrl || ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, directPdfUrl: e.target.value }))}
+                  />
                   {form.directPdfUrl && (
                     <a href={form.directPdfUrl} target="_blank" rel="noreferrer" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
-                      <ExternalLink size={13} /> Preview Uploaded PDF
+                      <ExternalLink size={13} /> Preview PDF
                     </a>
                   )}
                 </div>
@@ -912,7 +1061,7 @@ export default function TestEditorModal({
                         Auto-Grading Answer Sheet ({(form.answerSheet || []).length} questions)
                       </strong>
                       <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                        Separate alternative answers with <code>|</code> (e.g. <code>24|twenty-four</code>) or paired letters with commas (<code>A, C</code>).
+                        Alternatives: <code>24|twenty-four</code>. Multi-answer (any order): enter <code>B, E</code> in each box of the pair (e.g. Q21 &amp; Q22) or in one box. <code>T/F/NG</code> &amp; <code>Y/N/NG</code> are auto-accepted.
                       </div>
                     </div>
 

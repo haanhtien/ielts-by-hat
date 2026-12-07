@@ -16,8 +16,10 @@ import {
   ArrowUp,
   ArrowDown,
   NotebookPen,
-  Users
+  Users,
+  FileDown
 } from 'lucide-react';
+import { exportSubmissionPdf } from '../utils/exportPdf.js';
 import {
   fetchTests,
   fetchSubmissions,
@@ -1009,13 +1011,45 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                     onChange={(e) => setGradeFeedback(e.target.value)}
                   />
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                  <button type="button" className="btn btn-outline" onClick={() => setGradingSub(null)}>
-                    Close
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => {
+                      const criteriaObj =
+                        gradingSub.skill === 'writing' || gradingSub.skill === 'speaking'
+                          ? {
+                              tr: gradeCriteria.tr !== '' ? Number(gradeCriteria.tr) : null,
+                              cc: gradeCriteria.cc !== '' ? Number(gradeCriteria.cc) : null,
+                              lr: gradeCriteria.lr !== '' ? Number(gradeCriteria.lr) : null,
+                              gra: gradeCriteria.gra !== '' ? Number(gradeCriteria.gra) : null
+                            }
+                          : null;
+                      const previewSub = {
+                        ...gradingSub,
+                        teacherGrade: {
+                          ...(gradingSub.teacherGrade || {}),
+                          status: gradeStatus,
+                          band: gradeBand !== '' ? Number(gradeBand) : null,
+                          criteria:
+                            criteriaObj && Object.values(criteriaObj).some((v) => v !== null) ? criteriaObj : null,
+                          feedback: gradeFeedback,
+                          writingAnnotations: gradingSub.skill === 'writing' ? gradeAnnotations : null
+                        }
+                      };
+                      exportSubmissionPdf(previewSub, { includeGrading: true });
+                    }}
+                  >
+                    <FileDown size={15} /> Export Graded PDF
                   </button>
-                  <button type="submit" className="btn btn-primary" disabled={savingGrade}>
-                    <Save size={15} /> {savingGrade ? 'Saving...' : 'Save Evaluation'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <button type="button" className="btn btn-outline" onClick={() => setGradingSub(null)}>
+                      Close
+                    </button>
+                    <button type="submit" className="btn btn-primary" disabled={savingGrade}>
+                      <Save size={15} /> {savingGrade ? 'Saving...' : 'Save Evaluation'}
+                    </button>
+                  </div>
                 </div>
               </form>
             </div>

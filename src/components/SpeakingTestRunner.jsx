@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import ExamLockdownGuard, { MAX_VIOLATIONS } from './ExamLockdownGuard.jsx';
 import { submitTestAttempt, uploadFile } from '../api.js';
+import { resolvePdfEmbedUrl } from '../utils/media.js';
 
 function formatClock(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -649,7 +650,7 @@ export default function SpeakingTestRunner({
           <div className="cd-pane" style={{ width: '48%', padding: 0, display: 'flex', flexDirection: 'column' }}>
             <iframe
               title="IELTS Speaking PDF"
-              src={`${test.directPdfUrl}#toolbar=1&navpanes=0`}
+              src={resolvePdfEmbedUrl(test.directPdfUrl)}
               style={{ width: '100%', height: '100%', border: 'none', flex: 1 }}
             />
           </div>

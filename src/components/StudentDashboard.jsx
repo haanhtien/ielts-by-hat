@@ -13,9 +13,17 @@ import {
   X,
   Maximize2,
   FileText,
-  FolderKanban
+  FolderKanban,
+  Download,
+  FileDown
 } from 'lucide-react';
 import { fetchTests, fetchSubmissions, fetchGroups } from '../api.js';
+import {
+  downloadQuestionPaper,
+  downloadListeningAudio,
+  downloadListeningTranscript,
+  exportSubmissionPdf
+} from '../utils/exportPdf.js';
 
 const SKILLS = [
   { id: 'listening', label: 'Listening', desc: 'CD-IELTS Audio & Notes', icon: Headphones },
@@ -35,6 +43,18 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
 
   const [selectedTest, setSelectedTest] = useState(null);
   const [practiceTiming, setPracticeTiming] = useState('exam_timer'); // 'exam_timer' | 'unlimited'
+  const [downloadingKey, setDownloadingKey] = useState('');
+
+  const handleDownloadAction = async (key, fn) => {
+    setDownloadingKey(key);
+    try {
+      await fn();
+    } catch (err) {
+      alert(err?.message || 'Download failed. Please try again.');
+    } finally {
+      setDownloadingKey('');
+    }
+  };
 
   useEffect(() => {
     fetchGroups().then(setGroups).catch(() => {});
@@ -189,7 +209,21 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                           <span className="badge badge-practice">Graded ✓</span>
                         )}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ marginRight: 6 }}
+                          disabled={downloadingKey === `sub-${sub.id}`}
+                          title="Download PDF Report"
+                          onClick={() =>
+                            handleDownloadAction(`sub-${sub.id}`, () =>
+                              exportSubmissionPdf(sub, { includeGrading: status === 'graded' })
+                            )
+                          }
+                        >
+                          <FileDown size={13} /> {downloadingKey === `sub-${sub.id}` ? '...' : 'PDF'}
+                        </button>
                         <button type="button" className="btn btn-outline btn-sm" onClick={() => onViewSubmission(sub)}>
                           View Results & Feedback
                         </button>
@@ -381,18 +415,74 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                             <p>{test.description || 'Official IELTS format assessment.'}</p>
                           </div>
 
-                          <button
-                            type="button"
-                            className={`btn ${activeCategory === 'exam' ? 'btn-crimson' : 'btn-teal'}`}
-                            style={{ width: '100%' }}
-                            onClick={() => {
-                              setPracticeTiming('exam_timer');
-                              setSelectedTest(test);
-                            }}
-                          >
-                            <Play size={15} />
-                            {activeCategory === 'exam' ? 'Enter Real Exam Room' : 'Start Practice'}
-                          </button>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <button
+                              type="button"
+                              className={`btn ${activeCategory === 'exam' ? 'btn-crimson' : 'btn-teal'}`}
+                              style={{ width: '100%' }}
+                              onClick={() => {
+                                setPracticeTiming('exam_timer');
+                                setSelectedTest(test);
+                              }}
+                            >
+                              <Play size={15} />
+                              {activeCategory === 'exam' ? 'Enter Real Exam Room' : 'Start Practice'}
+                            </button>
+
+                            {activeCategory === 'practice' && (
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  style={{ flex: 1, minWidth: 110 }}
+                                  disabled={Boolean(downloadingKey)}
+                                  onClick={() =>
+                                    handleDownloadAction(`paper-${test.id}`, () => downloadQuestionPaper(test))
+                                  }
+                                >
+                                  <Download size={13} />{' '}
+                                  {downloadingKey === `paper-${test.id}` ? 'Preparing...' : 'Download Paper'}
+                                </button>
+
+                                {test.skill === 'listening' && test.audioUrl && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    disabled={Boolean(downloadingKey)}
+                                    onClick={() =>
+                                      handleDownloadAction(`audio-${test.id}`, () =>
+                                        downloadListeningAudio(test.audioUrl, test.title)
+                                      )
+                                    }
+                                  >
+                                    <Headphones size={13} />{' '}
+                                    {downloadingKey === `audio-${test.id}` ? '...' : 'Audio'}
+                                  </button>
+                                )}
+
+                                {test.skill === 'listening' && (test.transcriptUrl || test.transcript) && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    disabled={Boolean(downloadingKey)}
+                                    onClick={() =>
+                                      handleDownloadAction(`tr-${test.id}`, () =>
+                                        downloadListeningTranscript({
+                                          transcriptUrl: test.transcriptUrl,
+                                          transcriptFileName: test.transcriptFileName,
+                                          transcriptText: test.transcript,
+                                          testTitle: test.title
+                                        })
+                                      )
+                                    }
+                                  >
+                                    <FileText size={13} />{' '}
+                                    {downloadingKey === `tr-${test.id}` ? '...' : 'Transcript'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       );
                     })}

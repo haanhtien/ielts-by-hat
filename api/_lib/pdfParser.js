@@ -102,7 +102,7 @@ export function extractAnswerMap(answerText) {
   const lines = answerText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
   for (const line of lines) {
-    // 1. Paired answers e.g. "19 & 20 B, D (IN EITHER ORDER)" or "19-20. B, E" or "19, 20: A, C"
+    // 1. Paired/grouped answers e.g. "19 & 20 B, D (IN EITHER ORDER)" or "19-20. B, E" or "21-23: A, C, E"
     const pairMatch = line.match(
       /^(?:Questions?\s+|Q\.?\s*)?(\d{1,2})\s*(?:&|and|[-–—,])\s*(\d{1,2})\s*[.):\-–]?\s+(.+)$/i
     );
@@ -110,12 +110,20 @@ export function extractAnswerMap(answerText) {
       const n1 = parseInt(pairMatch[1], 10);
       const n2 = parseInt(pairMatch[2], 10);
       const cleaned = cleanAnswerValue(pairMatch[3]);
-      if (n1 >= 1 && n2 <= 40 && cleaned) {
-        map[`${n1}-${n2}`] = { answer: cleaned, explanation: '' };
-        const letters = cleaned.split(/[\s,|&]+/).filter(Boolean);
-        if (letters.length >= 2) {
-          map[n1] = { answer: letters[0], explanation: '' };
-          map[n2] = { answer: letters[1], explanation: '' };
+      if (n1 >= 1 && n2 >= n1 && n2 <= 40 && cleaned) {
+        const letters = cleaned
+          .split(/[\s,|&]+|\band\b/i)
+          .map((x) => x.trim().toUpperCase())
+          .filter((x) => /^[A-Z]$/.test(x));
+        const normalizedGroup = letters.length >= 2 ? [...new Set(letters)].join(', ') : cleaned;
+        map[`${n1}-${n2}`] = { answer: normalizedGroup, explanation: '' };
+        if (letters.length >= 2 && n2 - n1 + 1 === letters.length) {
+          for (let n = n1; n <= n2; n++) {
+            map[n] = { answer: normalizedGroup, explanation: '' };
+          }
+        } else if (letters.length >= 2) {
+          map[n1] = { answer: normalizedGroup, explanation: '' };
+          map[n2] = { answer: normalizedGroup, explanation: '' };
         }
         continue;
       }
@@ -568,7 +576,15 @@ function parseQuestionGroup(blockText, answerMap, skill, groupIdx) {
     } else if (range) {
       const collected = [];
       for (let n = range.start; n <= range.end; n++) {
-        if (answerMap[n]?.answer) collected.push(answerMap[n].answer);
+        if (answerMap[n]?.answer) {
+          answerMap[n].answer
+            .split(/[\s,|&]+|\band\b/i)
+            .map((x) => x.trim().toUpperCase())
+            .filter(Boolean)
+            .forEach((tok) => {
+              if (!collected.includes(tok)) collected.push(tok);
+            });
+        }
       }
       ansVal = collected.join(', ');
     }

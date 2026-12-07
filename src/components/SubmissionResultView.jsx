@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -7,9 +7,23 @@ import {
   Award,
   Clock,
   MessageSquare,
-  Volume2
+  Volume2,
+  Download,
+  FileDown,
+  FileText,
+  Headphones
 } from 'lucide-react';
 import WritingAnnotator from './WritingAnnotator.jsx';
+import { fetchTestPaper } from '../api.js';
+import { resolveAudioPlaybackUrl } from '../utils/media.js';
+import {
+  exportSubmissionPdf,
+  downloadQuestionPaper,
+  downloadListeningAudio,
+  downloadListeningTranscript,
+  downloadRemoteFile,
+  sanitizeFilename
+} from '../utils/exportPdf.js';
 
 function formatDuration(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -18,12 +32,65 @@ function formatDuration(sec) {
 }
 
 export default function SubmissionResultView({ submission, onBack }) {
+  const [busyAction, setBusyAction] = useState('');
+  const [exportErr, setExportErr] = useState('');
+
   if (!submission) return null;
-  const { autoScore, teacherGrade, violations = [], recordings = [], answers = {}, sampleReferences = [] } = submission;
+  const {
+    autoScore,
+    teacherGrade,
+    violations = [],
+    recordings = [],
+    answers = {},
+    sampleReferences = [],
+    resources = {}
+  } = submission;
   const displayBand = teacherGrade?.band ?? autoScore?.band ?? null;
   const gradingStatus =
     teacherGrade?.status ||
     (autoScore || teacherGrade?.gradedAt || displayBand !== null ? 'graded' : 'pending');
+
+  const hasWritingAnnotations =
+    teacherGrade?.writingAnnotations &&
+    Object.values(teacherGrade.writingAnnotations).some((arr) => Array.isArray(arr) && arr.length > 0);
+  const hasGradingOrMarks =
+    gradingStatus === 'graded' ||
+    Boolean(autoScore) ||
+    displayBand !== null ||
+    Boolean(teacherGrade?.feedback) ||
+    Boolean(hasWritingAnnotations);
+
+  const fallbackTranscriptText =
+    resources.transcriptText ||
+    (submission.skill === 'listening'
+      ? sampleReferences.find((r) => r.id === 'transcript')?.sampleAnswer || ''
+      : '');
+  const hasTranscript = Boolean(resources.transcriptUrl || fallbackTranscriptText);
+
+  const runAction = async (key, fn) => {
+    setExportErr('');
+    setBusyAction(key);
+    try {
+      await fn();
+    } catch (err) {
+      setExportErr(err?.message || 'Download failed. Please try again.');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleDownloadPaper = () =>
+    runAction('paper', async () => {
+      if (resources.questionPdfUrl) {
+        await downloadRemoteFile(
+          resources.questionPdfUrl,
+          `${sanitizeFilename(submission.testTitle)}_Question_Paper.pdf`
+        );
+        return;
+      }
+      const paper = await fetchTestPaper(submission.testId);
+      await downloadQuestionPaper(paper);
+    });
 
   return (
     <div className="container">
@@ -91,6 +158,84 @@ export default function SubmissionResultView({ submission, onBack }) {
             )}
           </div>
         </div>
+
+        {/* Downloads & PDF Export Action Bar */}
+        <div
+          style={{
+            marginTop: 16,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border)',
+            display: 'flex',
+            gap: 8,
+            flexWrap: 'wrap',
+            alignItems: 'center'
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={Boolean(busyAction)}
+            onClick={() => runAction('sub', () => exportSubmissionPdf(submission, { includeGrading: false }))}
+          >
+            <FileDown size={14} /> {busyAction === 'sub' ? 'Generating PDF...' : 'Download My Work (PDF)'}
+          </button>
+
+          {hasGradingOrMarks && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={Boolean(busyAction)}
+              onClick={() => runAction('graded', () => exportSubmissionPdf(submission, { includeGrading: true }))}
+            >
+              <FileDown size={14} /> {busyAction === 'graded' ? 'Generating PDF...' : 'Download Graded & Marked (PDF)'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-teal btn-sm"
+            disabled={Boolean(busyAction)}
+            onClick={handleDownloadPaper}
+          >
+            <FileText size={14} /> {busyAction === 'paper' ? 'Preparing Paper...' : 'Download Question Paper (PDF)'}
+          </button>
+
+          {submission.skill === 'listening' && resources.audioUrl && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={Boolean(busyAction)}
+              onClick={() =>
+                runAction('audio', () => downloadListeningAudio(resources.audioUrl, submission.testTitle))
+              }
+            >
+              <Headphones size={14} /> {busyAction === 'audio' ? 'Downloading...' : 'Download Audio'}
+            </button>
+          )}
+
+          {submission.skill === 'listening' && hasTranscript && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={Boolean(busyAction)}
+              onClick={() =>
+                runAction('transcript', () =>
+                  downloadListeningTranscript({
+                    transcriptUrl: resources.transcriptUrl,
+                    transcriptFileName: resources.transcriptFileName,
+                    transcriptText: fallbackTranscriptText,
+                    testTitle: submission.testTitle
+                  })
+                )
+              }
+            >
+              <Download size={14} /> {busyAction === 'transcript' ? 'Preparing...' : 'Download Transcript'}
+            </button>
+          )}
+        </div>
+        {exportErr && (
+          <div style={{ marginTop: 8, fontSize: 12.5, color: '#b91c1c', fontWeight: 600 }}>{exportErr}</div>
+        )}
 
         {/* Integrity report */}
         {submission.mode === 'exam' && (
@@ -279,8 +424,76 @@ export default function SubmissionResultView({ submission, onBack }) {
         </>
       )}
 
+      {/* Listening Audio & Transcript Card */}
+      {submission.skill === 'listening' && (resources.audioUrl || hasTranscript) && (
+        <div className="card card-pad" style={{ marginBottom: 20 }}>
+          <h3 style={{ margin: '0 0 12px 0', color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Headphones size={18} /> Listening Audio &amp; Transcript
+          </h3>
+          {resources.audioUrl && (
+            <div style={{ marginBottom: hasTranscript ? 14 : 0 }}>
+              <audio controls src={resolveAudioPlaybackUrl(resources.audioUrl)} style={{ width: '100%', marginBottom: 8 }} />
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={Boolean(busyAction)}
+                onClick={() =>
+                  runAction('audio', () => downloadListeningAudio(resources.audioUrl, submission.testTitle))
+                }
+              >
+                <Download size={14} /> Download Audio Track
+              </button>
+            </div>
+          )}
+          {hasTranscript && (
+            <div style={{ paddingTop: resources.audioUrl ? 12 : 0, borderTop: resources.audioUrl ? '1px solid var(--border)' : 'none' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+                <strong style={{ color: 'var(--navy)', fontSize: 14 }}>
+                  Audio Transcript {resources.transcriptFileName ? `(${resources.transcriptFileName})` : ''}
+                </strong>
+                <button
+                  type="button"
+                  className="btn btn-teal btn-sm"
+                  disabled={Boolean(busyAction)}
+                  onClick={() =>
+                    runAction('transcript', () =>
+                      downloadListeningTranscript({
+                        transcriptUrl: resources.transcriptUrl,
+                        transcriptFileName: resources.transcriptFileName,
+                        transcriptText: fallbackTranscriptText,
+                        testTitle: submission.testTitle
+                      })
+                    )
+                  }
+                >
+                  <Download size={14} /> Download Transcript
+                </button>
+              </div>
+              {fallbackTranscriptText && (
+                <div
+                  style={{
+                    maxHeight: 260,
+                    overflowY: 'auto',
+                    padding: 12,
+                    background: '#f8fafc',
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                    whiteSpace: 'pre-wrap',
+                    lineHeight: 1.7,
+                    fontSize: 13.5,
+                    color: '#334155'
+                  }}
+                >
+                  {fallbackTranscriptText}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Transcript / Sample Reference Notes */}
-      {sampleReferences.length > 0 && submission.skill !== 'writing' && (
+      {sampleReferences.length > 0 && submission.skill !== 'writing' && submission.skill !== 'listening' && (
         <div className="card card-pad">
           <h3 style={{ margin: '0 0 10px 0', color: 'var(--navy)' }}>Transcript & Band 7.5+ Reference Notes</h3>
           {sampleReferences.map((ref) => (
