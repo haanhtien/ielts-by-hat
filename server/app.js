@@ -974,9 +974,9 @@ app.delete('/api/submissions/:id', async (req, res, next) => {
   }
 });
 
-// Serve built frontend locally (on Vercel, static files are served directly from client/dist)
+// Serve built frontend locally (on Vercel, static files are served directly from dist/)
 if (!isServerlessEnv()) {
-  const clientDist = path.resolve(import.meta.dirname, '..', 'client', 'dist');
+  const clientDist = path.resolve(import.meta.dirname, '..', 'dist');
   if (fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get('/{*splat}', (_req, res) => {

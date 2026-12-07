@@ -38,4 +38,4 @@ Sau đó mở trình duyệt tại: **http://localhost:3001**
 > **Lưu ý khi phát triển giao diện:**
 > - Chạy backend: `npm run dev:server` (cổng `3001`)
 > - Chạy frontend dev: `npm run dev:client` (cổng `5173`)
-> - Build lại frontend cho production: `npm run build`
+> - Build lại frontend cho production (`dist/`): `npm run build`
