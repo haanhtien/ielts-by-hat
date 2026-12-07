@@ -1,0 +1,298 @@
+import React from 'react';
+import {
+  CheckCircle2,
+  XCircle,
+  ArrowLeft,
+  ShieldAlert,
+  Award,
+  Clock,
+  MessageSquare,
+  Volume2
+} from 'lucide-react';
+import WritingAnnotator from './WritingAnnotator.jsx';
+
+function formatDuration(sec) {
+  const m = Math.floor((sec || 0) / 60);
+  const s = (sec || 0) % 60;
+  return `${m}m ${s}s`;
+}
+
+export default function SubmissionResultView({ submission, onBack }) {
+  if (!submission) return null;
+  const { autoScore, teacherGrade, violations = [], recordings = [], answers = {}, sampleReferences = [] } = submission;
+  const displayBand = teacherGrade?.band ?? autoScore?.band ?? null;
+  const gradingStatus =
+    teacherGrade?.status ||
+    (autoScore || teacherGrade?.gradedAt || displayBand !== null ? 'graded' : 'pending');
+
+  return (
+    <div className="container">
+      <button type="button" className="btn btn-outline btn-sm" onClick={onBack} style={{ marginBottom: 16 }}>
+        <ArrowLeft size={15} /> Back to Dashboard
+      </button>
+
+      {/* Summary Banner */}
+      <div className="card card-pad" style={{ marginBottom: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+          <div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <span className="badge badge-neutral">{submission.skill.toUpperCase()}</span>
+              <span className={`badge ${submission.mode === 'exam' ? 'badge-exam' : 'badge-practice'}`}>
+                {submission.mode === 'exam' ? 'Real Exam' : 'Practice'}
+              </span>
+              {submission.autoSubmitted && (
+                <span className="badge badge-warn">
+                  Auto-submitted ({submission.autoSubmitReason === 'violations' ? 'Tab-switch violations' : 'Time expired'})
+                </span>
+              )}
+            </div>
+            <h2 style={{ margin: '0 0 6px 0', color: 'var(--navy)' }}>{submission.testTitle}</h2>
+            <div style={{ fontSize: 13.5, color: 'var(--text-muted)', display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+              <span>Candidate: <strong>{submission.studentName}</strong></span>
+              <span><Clock size={13} style={{ verticalAlign: 'middle' }} /> Time spent: {formatDuration(submission.timeSpentSeconds)}</span>
+              <span>Submitted: {new Date(submission.submittedAt).toLocaleString('en-GB')}</span>
+            </div>
+          </div>
+
+          <div
+            style={{
+              background:
+                gradingStatus === 'pending'
+                  ? '#fffbeb'
+                  : displayBand !== null
+                    ? '#0f2942'
+                    : '#0f766e',
+              color: gradingStatus === 'pending' ? '#b45309' : '#fff',
+              border: gradingStatus === 'pending' ? '1px solid #fcd34d' : 'none',
+              padding: '14px 22px',
+              borderRadius: 12,
+              textAlign: 'center',
+              minWidth: 160
+            }}
+          >
+            <div style={{ fontSize: 12, opacity: 0.88, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              {gradingStatus === 'pending'
+                ? 'Review Status'
+                : displayBand !== null
+                  ? 'IELTS Band Score'
+                  : 'Review Status'}
+            </div>
+            <div style={{ fontSize: gradingStatus === 'pending' || displayBand === null ? 22 : 30, fontWeight: 800, marginTop: 4 }}>
+              {gradingStatus === 'pending'
+                ? 'Pending Review'
+                : displayBand !== null
+                  ? Number(displayBand).toFixed(1)
+                  : 'Graded ✓'}
+            </div>
+            {autoScore && (
+              <div style={{ fontSize: 12, opacity: 0.9 }}>
+                {autoScore.correct} / {autoScore.total} correct
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Integrity report */}
+        {submission.mode === 'exam' && (
+          <div
+            style={{
+              marginTop: 16,
+              padding: '10px 14px',
+              borderRadius: 8,
+              background: violations.length > 0 ? '#fef2f2' : '#f0fdfa',
+              border: `1px solid ${violations.length > 0 ? '#fecaca' : '#99f6e4'}`,
+              fontSize: 13.5
+            }}
+          >
+            {violations.length === 0 ? (
+              <span style={{ color: '#0f766e', fontWeight: 600 }}>
+                ✓ Real Exam Proctoring: No tab-switching or fullscreen violations detected.
+              </span>
+            ) : (
+              <div style={{ color: '#991b1b' }}>
+                <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <ShieldAlert size={16} /> {violations.length} Real Exam violations recorded:
+                </strong>
+                <ul style={{ margin: '6px 0 0 0', paddingLeft: 18 }}>
+                  {violations.map((v, idx) => (
+                    <li key={idx}>
+                      {v.message} ({new Date(v.timestamp).toLocaleTimeString('en-GB')})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Teacher Feedback & 4-Criteria Breakdown */}
+      {(teacherGrade?.feedback || teacherGrade?.criteria) && (
+        <div className="card card-pad" style={{ marginBottom: 20, borderColor: '#93c5fd', background: '#eff6ff' }}>
+          <h3 style={{ margin: '0 0 10px 0', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <MessageSquare size={18} /> Teacher Evaluation & Feedback
+          </h3>
+          {teacherGrade?.criteria && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: teacherGrade?.feedback ? 12 : 0 }}>
+              {[
+                { key: 'tr', label: 'Task Response (TR)' },
+                { key: 'cc', label: 'Coherence (CC)' },
+                { key: 'lr', label: 'Lexical Resource (LR)' },
+                { key: 'gra', label: 'Grammar (GRA)' }
+              ].map((c) => {
+                const val = teacherGrade.criteria[c.key];
+                if (val === null || val === undefined) return null;
+                return (
+                  <div key={c.key} style={{ background: '#fff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
+                    <div style={{ fontSize: 11.5, color: '#475569', fontWeight: 600 }}>{c.label}</div>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: '#0f2942', marginTop: 2 }}>{Number(val).toFixed(1)}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {teacherGrade?.feedback && (
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.65 }}>{teacherGrade.feedback}</p>
+          )}
+        </div>
+      )}
+
+      {/* Auto-graded Answer Key Breakdown */}
+      {autoScore && (
+        <div className="card card-pad" style={{ marginBottom: 20 }}>
+          <h3 style={{ margin: '0 0 14px 0', color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Award size={18} /> Detailed Answer Key & Explanations
+          </h3>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 64 }}>Q#</th>
+                  <th>Question</th>
+                  <th>Your Answer</th>
+                  <th>Correct Answer</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {autoScore.details.map((d) => (
+                  <tr key={d.questionId}>
+                    <td><strong>#{d.number}</strong></td>
+                    <td>
+                      <div>{d.prompt}</div>
+                      {d.explanation && (
+                        <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                          <em>Explanation: {d.explanation}</em>
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <strong style={{ color: d.isCorrect ? '#0f766e' : '#c8102e' }}>
+                        {d.userAnswer || '(Blank)'}
+                      </strong>
+                    </td>
+                    <td><strong>{d.correctAnswer}</strong></td>
+                    <td>
+                      {d.isCorrect ? (
+                        <span className="badge badge-practice"><CheckCircle2 size={13} /> Correct</span>
+                      ) : (
+                        <span className="badge badge-exam"><XCircle size={13} /> Incorrect</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Writing Essays Review */}
+      {submission.skill === 'writing' && (
+        <div className="card card-pad" style={{ marginBottom: 20 }}>
+          <h3 style={{ margin: '0 0 14px 0', color: 'var(--navy)' }}>
+            Submitted Essays & Teacher Suggestions
+          </h3>
+          {Object.entries(answers).map(([taskId, text], idx) => {
+            const sample = sampleReferences.find((s) => s.id === taskId);
+            const taskAnns = teacherGrade?.writingAnnotations?.[taskId] || [];
+            return (
+              <div key={taskId} style={{ marginBottom: 22, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
+                <WritingAnnotator
+                  title={sample?.title || `Writing Task ${idx + 1}`}
+                  essayText={String(text || '')}
+                  annotations={taskAnns}
+                  editable={false}
+                />
+                {sample?.sampleAnswer && (
+                  <details style={{ marginTop: 6 }}>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--navy)', fontSize: 13.5 }}>
+                      View Teacher Model Answer
+                    </summary>
+                    <div style={{ marginTop: 8, padding: 14, background: '#f0fdfa', borderRadius: 8, whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: 13.5 }}>
+                      {sample.sampleAnswer}
+                    </div>
+                  </details>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Speaking Recordings & Take Notes */}
+      {submission.skill === 'speaking' && (
+        <>
+          {(answers?.speakingNotes?.length > 0 || answers?.notes) && (
+            <div className="card card-pad" style={{ marginBottom: 20, borderColor: '#fcd34d', background: '#fffdf5' }}>
+              <h3 style={{ margin: '0 0 12px 0', color: '#92400e' }}>Submitted Speaking Take Notes</h3>
+              {Array.isArray(answers.speakingNotes) ? (
+                answers.speakingNotes.map((n, i) => (
+                  <div key={i} style={{ marginBottom: 12, padding: 12, background: '#fff', borderRadius: 8, border: '1px solid #fde68a' }}>
+                    <strong style={{ color: 'var(--navy)' }}>{n.partTitle}</strong>
+                    <div style={{ whiteSpace: 'pre-wrap', marginTop: 6, lineHeight: 1.65, fontSize: 14 }}>{n.text}</div>
+                  </div>
+                ))
+              ) : (
+                <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.65 }}>{answers.notes}</div>
+              )}
+            </div>
+          )}
+
+          <div className="card card-pad" style={{ marginBottom: 20 }}>
+            <h3 style={{ margin: '0 0 14px 0', color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Volume2 size={18} /> Submitted Speaking Audio Recordings
+            </h3>
+            {recordings.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)' }}>No audio recordings were attached.</p>
+            ) : (
+              recordings.map((r, i) => (
+                <div key={i} style={{ padding: 14, background: '#f8fafc', borderRadius: 10, marginBottom: 12, border: '1px solid var(--border)' }}>
+                  <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                    {r.partTitle} ({formatDuration(r.durationSeconds)})
+                  </div>
+                  <audio controls src={r.audioUrl} style={{ width: '100%' }} />
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Transcript / Sample Reference Notes */}
+      {sampleReferences.length > 0 && submission.skill !== 'writing' && (
+        <div className="card card-pad">
+          <h3 style={{ margin: '0 0 10px 0', color: 'var(--navy)' }}>Transcript & Band 7.5+ Reference Notes</h3>
+          {sampleReferences.map((ref) => (
+            <div key={ref.id} style={{ marginBottom: 12 }}>
+              <strong>{ref.title}</strong>
+              <p style={{ margin: '4px 0 0 0', whiteSpace: 'pre-wrap', lineHeight: 1.65, fontSize: 14, color: 'var(--text-muted)' }}>
+                {ref.sampleAnswer || ref.sampleNotes}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

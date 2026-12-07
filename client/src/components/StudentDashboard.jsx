@@ -1,0 +1,494 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Headphones,
+  BookOpen,
+  PenTool,
+  Mic,
+  ShieldAlert,
+  Sparkles,
+  Clock,
+  Infinity as InfinityIcon,
+  Play,
+  History,
+  X,
+  Maximize2,
+  FileText,
+  FolderKanban
+} from 'lucide-react';
+import { fetchTests, fetchSubmissions, fetchGroups } from '../api.js';
+
+const SKILLS = [
+  { id: 'listening', label: 'Listening', desc: 'CD-IELTS Audio & Notes', icon: Headphones },
+  { id: 'reading', label: 'Reading', desc: 'Split-screen & Highlight', icon: BookOpen },
+  { id: 'writing', label: 'Writing', desc: 'Tasks 1 & 2, Word Count', icon: PenTool },
+  { id: 'speaking', label: 'Speaking', desc: 'Take Notes & Record Audio', icon: Mic }
+];
+
+export default function StudentDashboard({ user, onStartTest, onViewSubmission }) {
+  const [activeSkill, setActiveSkill] = useState('listening'); // or 'history'
+  const [activeCategory, setActiveCategory] = useState('exam'); // 'exam' | 'practice'
+  const [activeGroupId, setActiveGroupId] = useState('all');
+  const [tests, setTests] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  const [selectedTest, setSelectedTest] = useState(null);
+  const [practiceTiming, setPracticeTiming] = useState('exam_timer'); // 'exam_timer' | 'unlimited'
+
+  useEffect(() => {
+    fetchGroups().then(setGroups).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const load = async () => {
+      setLoading(true);
+      try {
+        if (activeSkill === 'history') {
+          const subs = await fetchSubmissions();
+          if (mounted) setHistory(subs);
+        } else {
+          const data = await fetchTests({ skill: activeSkill, category: activeCategory });
+          if (mounted) setTests(data);
+        }
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+    load();
+    return () => {
+      mounted = false;
+    };
+  }, [activeSkill, activeCategory]);
+
+  const handleLaunchConfirmed = async () => {
+    const testToRun = selectedTest;
+    const modeToRun = activeCategory;
+    const timingToRun = modeToRun === 'exam' ? 'exam_timer' : practiceTiming;
+
+    if (modeToRun === 'exam' && document.documentElement.requestFullscreen) {
+      try {
+        await document.documentElement.requestFullscreen();
+      } catch {
+        // Guard prompts fullscreen if blocked
+      }
+    }
+
+    setSelectedTest(null);
+    onStartTest({ test: testToRun, mode: modeToRun, timingOption: timingToRun });
+  };
+
+  return (
+    <div className="container">
+      {/* Hero Banner */}
+      <div className="hero-banner">
+        <div>
+          <h1>Welcome back, {user.name}</h1>
+          <p>
+            Choose a skill below to take a locked Real Exam simulation or Practice at your own pace on IELTS by HAT.
+          </p>
+        </div>
+
+        <div className="student-profile-box">
+          <div style={{ fontSize: 13 }}>
+            <div><strong>Candidate:</strong> {user.name}</div>
+            <div style={{ opacity: 0.85 }}>
+              {user.email}{user.studentCode ? ` • ID: ${user.studentCode}` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 4 Skills Selector */}
+      <div className="skill-grid">
+        {SKILLS.map((sk) => {
+          const Icon = sk.icon;
+          const active = activeSkill === sk.id;
+          return (
+            <button
+              key={sk.id}
+              type="button"
+              className={`skill-tab-card ${active ? 'active' : ''}`}
+              onClick={() => setActiveSkill(sk.id)}
+            >
+              <div className="skill-icon-wrap">
+                <Icon size={22} />
+              </div>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 15.5, color: 'var(--navy)' }}>{sk.label}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{sk.desc}</div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Section Title & History Toggle */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+        <h2 style={{ margin: 0, fontSize: 18, color: 'var(--navy)' }}>
+          {activeSkill === 'history'
+            ? 'My Submission History & Teacher Feedback'
+            : `Select Mode for ${activeSkill.toUpperCase()}`}
+        </h2>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeSkill === 'history' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => setActiveSkill(activeSkill === 'history' ? 'listening' : 'history')}
+        >
+          <History size={15} /> {activeSkill === 'history' ? 'Back to Tests' : 'My History & Feedback'}
+        </button>
+      </div>
+
+      {activeSkill === 'history' ? (
+        <div className="card" style={{ overflowX: 'auto' }}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Skill</th>
+                <th>Test Title</th>
+                <th>Mode</th>
+                <th>Submitted</th>
+                <th>Status / Band</th>
+                <th style={{ textAlign: 'right' }}>Review</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 30, color: 'var(--text-muted)' }}>
+                    You have not submitted any tests yet. Select a test to get started!
+                  </td>
+                </tr>
+              ) : (
+                history.map((sub) => {
+                  const band = sub.teacherGrade?.band ?? sub.autoScore?.band;
+                  const status =
+                    sub.teacherGrade?.status ||
+                    (sub.autoScore || sub.teacherGrade?.gradedAt || (band !== null && band !== undefined)
+                      ? 'graded'
+                      : 'pending');
+                  return (
+                    <tr key={sub.id}>
+                      <td><span className="badge badge-neutral">{sub.skill.toUpperCase()}</span></td>
+                      <td><strong>{sub.testTitle}</strong></td>
+                      <td>
+                        <span className={`badge ${sub.mode === 'exam' ? 'badge-exam' : 'badge-practice'}`}>
+                          {sub.mode === 'exam' ? 'Real Exam' : 'Practice'}
+                        </span>
+                      </td>
+                      <td>{new Date(sub.submittedAt).toLocaleString('en-GB')}</td>
+                      <td>
+                        {status === 'pending' ? (
+                          <span className="badge badge-warn">Pending Review</span>
+                        ) : band !== null && band !== undefined ? (
+                          <strong style={{ color: 'var(--navy)' }}>Band {Number(band).toFixed(1)}</strong>
+                        ) : (
+                          <span className="badge badge-practice">Graded ✓</span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => onViewSubmission(sub)}>
+                          View Results & Feedback
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <>
+          {/* 2 Modes: Real Exam vs Practice */}
+          <div className="mode-switcher">
+            <button
+              type="button"
+              className={`mode-card exam ${activeCategory === 'exam' ? 'active' : ''}`}
+              onClick={() => setActiveCategory('exam')}
+            >
+              <div
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 10,
+                  background: '#fee2e2',
+                  color: '#c8102e',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <ShieldAlert size={22} />
+              </div>
+              <div>
+                <h3 style={{ color: '#991b1b' }}>
+                  Real Exam (Mock Test)
+                  {activeCategory === 'exam' && <span className="badge badge-exam">Selected</span>}
+                </h3>
+                <p>
+                  Official IELTS countdown timer, mandatory fullscreen, and tab-switch lockdown (auto-submits after 3 violations).
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className={`mode-card practice ${activeCategory === 'practice' ? 'active' : ''}`}
+              onClick={() => setActiveCategory('practice')}
+            >
+              <div
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 10,
+                  background: '#ccfbf1',
+                  color: '#0f766e',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <Sparkles size={22} />
+              </div>
+              <div>
+                <h3 style={{ color: '#115e59' }}>
+                  Practice Mode
+                  {activeCategory === 'practice' && <span className="badge badge-practice">Selected</span>}
+                </h3>
+                <p>
+                  Choose official exam timing or unlimited time. Replay Listening audio, re-record Speaking, and check answer keys immediately.
+                </p>
+              </div>
+            </button>
+          </div>
+
+          {/* Group / Level Filter Pills */}
+          {groups.length > 0 && (
+            <div style={{ display: 'flex', gap: 8, marginBottom: 18, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <FolderKanban size={15} /> Level / Group:
+              </span>
+              <button
+                type="button"
+                className={`btn btn-sm ${activeGroupId === 'all' ? 'btn-primary' : 'btn-outline'}`}
+                onClick={() => setActiveGroupId('all')}
+              >
+                All ({tests.length})
+              </button>
+              {groups.map((g) => {
+                const cnt = tests.filter((t) => t.groupId === g.id).length;
+                if (cnt === 0) return null;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    className={`btn btn-sm ${activeGroupId === g.id ? 'btn-primary' : 'btn-outline'}`}
+                    style={
+                      activeGroupId === g.id
+                        ? { background: g.color || 'var(--navy)', borderColor: g.color || 'var(--navy)' }
+                        : undefined
+                    }
+                    onClick={() => setActiveGroupId(g.id)}
+                  >
+                    {g.name} ({cnt})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Grouped Tests List */}
+          {loading ? (
+            <div className="card card-pad" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+              Loading tests...
+            </div>
+          ) : tests.length === 0 ? (
+            <div className="card card-pad" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+              No tests available yet for <strong>{activeSkill.toUpperCase()} — {activeCategory === 'exam' ? 'Real Exam' : 'Practice'}</strong>.
+            </div>
+          ) : (
+            (() => {
+              const visibleTests =
+                activeGroupId === 'all' ? tests : tests.filter((t) => t.groupId === activeGroupId);
+              const sections = [];
+              groups.forEach((g) => {
+                const items = visibleTests.filter((t) => t.groupId === g.id);
+                if (items.length > 0) sections.push({ id: g.id, name: g.name, description: g.description, color: g.color, items });
+              });
+              const ungrouped = visibleTests.filter((t) => !t.groupId || !groups.some((g) => g.id === t.groupId));
+              if (ungrouped.length > 0) {
+                sections.push({
+                  id: 'ungrouped',
+                  name: sections.length > 0 ? 'Other Tests' : 'Available Tests',
+                  description: '',
+                  color: '#475569',
+                  items: ungrouped
+                });
+              }
+
+              return sections.map((sec) => (
+                <div key={sec.id} style={{ marginBottom: 24 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      marginBottom: 12,
+                      paddingBottom: 6,
+                      borderBottom: `2px solid ${sec.color || '#cbd5e1'}`
+                    }}
+                  >
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: sec.color || '#0f2942', display: 'inline-block' }} />
+                    <h3 style={{ margin: 0, fontSize: 16.5, color: 'var(--navy)' }}>{sec.name}</h3>
+                    {sec.description && <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>— {sec.description}</span>}
+                  </div>
+
+                  <div className="test-list">
+                    {sec.items.map((test) => {
+                      const isPdfDirect = test.displayMode === 'pdf_direct';
+                      const detailLabel =
+                        test.skill === 'writing'
+                          ? `${(test.tasks || []).length} Tasks`
+                          : test.skill === 'speaking'
+                            ? `${(test.speakingParts || []).length || 3} Parts (Notes & Audio)`
+                            : isPdfDirect
+                              ? `${(test.answerSheet || []).length} Qs (PDF)`
+                              : `${(test.parts || []).reduce((acc, p) => acc + (p.questions || []).length, 0)} questions`;
+                      return (
+                        <div key={test.id} className="test-card">
+                          <div>
+                            <div className="test-meta" style={{ marginBottom: 8 }}>
+                              <span className={`badge ${activeCategory === 'exam' ? 'badge-exam' : 'badge-practice'}`}>
+                                {activeCategory === 'exam' ? 'Real Exam' : 'Practice'}
+                              </span>
+                              {isPdfDirect && (
+                                <span className="badge badge-both">
+                                  <FileText size={11} /> PDF Test
+                                </span>
+                              )}
+                              <span><Clock size={13} style={{ verticalAlign: 'middle' }} /> {test.durationMinutes} mins</span>
+                              <span>• {detailLabel}</span>
+                            </div>
+                            <h4>{test.title}</h4>
+                            <p>{test.description || 'Official IELTS format assessment.'}</p>
+                          </div>
+
+                          <button
+                            type="button"
+                            className={`btn ${activeCategory === 'exam' ? 'btn-crimson' : 'btn-teal'}`}
+                            style={{ width: '100%' }}
+                            onClick={() => {
+                              setPracticeTiming('exam_timer');
+                              setSelectedTest(test);
+                            }}
+                          >
+                            <Play size={15} />
+                            {activeCategory === 'exam' ? 'Enter Real Exam Room' : 'Start Practice'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ));
+            })()
+          )}
+        </>
+      )}
+
+      {/* PRE-START MODAL */}
+      {selectedTest && (
+        <div className="modal-backdrop">
+          <div className="modal-box">
+            <div className="modal-header">
+              <h2>{activeCategory === 'exam' ? 'Real Exam Regulations' : 'Practice Timing Options'}</h2>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelectedTest(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div style={{ marginBottom: 14 }}>
+                <strong style={{ color: 'var(--navy)', fontSize: 15.5 }}>{selectedTest.title}</strong>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
+                  Candidate: <strong>{user.name}</strong> • Official duration: <strong>{selectedTest.durationMinutes} mins</strong>
+                </div>
+              </div>
+
+              {activeCategory === 'exam' ? (
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: 16, fontSize: 13.5, lineHeight: 1.65, color: '#7f1d1d' }}>
+                  <strong>Mandatory Real Exam Rules:</strong>
+                  <ul style={{ margin: '8px 0 0 0', paddingLeft: 18 }}>
+                    <li>This exam launches in <strong>Fullscreen Mode</strong> with an official <strong>{selectedTest.durationMinutes}-minute</strong> countdown.</li>
+                    <li><strong>Do not switch browser tabs, open other apps, or exit fullscreen.</strong> Violations are logged for your teacher; reaching 3 violations triggers <strong>automatic submission</strong>.</li>
+                    {selectedTest.skill === 'listening' && <li>Listening audio plays <strong>once only</strong> without pause or rewind.</li>}
+                    {selectedTest.skill === 'writing' && <li>Browser spellcheck is disabled just like official CD-IELTS.</li>}
+                    {selectedTest.skill === 'speaking' && <li>Each Speaking part allows 1 recording take only (Take Note phase is untimed).</li>}
+                  </ul>
+                </div>
+              ) : (
+                <div>
+                  <p style={{ margin: '0 0 8px 0', fontSize: 14, fontWeight: 600, color: 'var(--navy)' }}>
+                    Choose your timing preference:
+                  </p>
+                  <div className="timing-choice-grid">
+                    <button
+                      type="button"
+                      className={`timing-choice ${practiceTiming === 'exam_timer' ? 'selected' : ''}`}
+                      onClick={() => setPracticeTiming('exam_timer')}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: 'var(--navy)', marginBottom: 4 }}>
+                        <Clock size={17} color="#0f766e" /> Official Exam Timer
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                        Countdown of {selectedTest.durationMinutes} minutes to practice real exam pacing.
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`timing-choice ${practiceTiming === 'unlimited' ? 'selected' : ''}`}
+                      onClick={() => setPracticeTiming('unlimited')}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: 'var(--navy)', marginBottom: 4 }}>
+                        <InfinityIcon size={17} color="#0f766e" /> Unlimited Time
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                        Practice comfortably with no countdown and no automatic submission.
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-outline" onClick={() => setSelectedTest(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`btn ${activeCategory === 'exam' ? 'btn-crimson' : 'btn-teal'}`}
+                onClick={handleLaunchConfirmed}
+              >
+                {activeCategory === 'exam' ? (
+                  <>
+                    <Maximize2 size={15} /> Start Real Exam (Fullscreen)
+                  </>
+                ) : (
+                  <>
+                    <Play size={15} /> Start Practice
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
