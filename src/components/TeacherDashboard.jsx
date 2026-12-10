@@ -91,6 +91,7 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
   const [gradeCriteria, setGradeCriteria] = useState({ tr: '', cc: '', lr: '', gra: '' });
   const [gradeAnnotations, setGradeAnnotations] = useState({});
   const [gradeFeedback, setGradeFeedback] = useState('');
+  const [gradeTaskFeedbacks, setGradeTaskFeedbacks] = useState({});
   const [savingGrade, setSavingGrade] = useState(false);
   const [showWritingPrompt, setShowWritingPrompt] = useState(true);
   const [zoomedPromptImg, setZoomedPromptImg] = useState(null);
@@ -171,7 +172,21 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
       gra: sub.teacherGrade?.criteria?.gra ?? ''
     });
     setGradeAnnotations(JSON.parse(JSON.stringify(sub.teacherGrade?.writingAnnotations || {})));
-    setGradeFeedback(sub.teacherGrade?.feedback || '');
+    const existingTaskFbs = JSON.parse(JSON.stringify(sub.teacherGrade?.taskFeedbacks || {}));
+    // Backward-compatible: if an older Writing submission only had shared feedback, show it on the first task
+    if (
+      sub.skill === 'writing' &&
+      Object.keys(existingTaskFbs).length === 0 &&
+      sub.teacherGrade?.feedback
+    ) {
+      const firstId =
+        sub.resources?.writingPrompts?.[0]?.id ||
+        sub.sampleReferences?.[0]?.id ||
+        Object.keys(sub.answers || {})[0];
+      if (firstId) existingTaskFbs[firstId] = sub.teacherGrade.feedback;
+    }
+    setGradeTaskFeedbacks(existingTaskFbs);
+    setGradeFeedback(sub.skill === 'writing' ? '' : sub.teacherGrade?.feedback || '');
   };
 
   const handleQuickStatusToggle = async (sub, nextStatus) => {
@@ -212,7 +227,8 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
             }
           : null,
         writingAnnotations: gradingSub.skill === 'writing' ? gradeAnnotations : null,
-        feedback: gradeFeedback
+        taskFeedbacks: gradingSub.skill === 'writing' ? gradeTaskFeedbacks : null,
+        feedback: gradingSub.skill === 'writing' ? '' : gradeFeedback
       });
       setGradingSub(null);
       await loadData();
@@ -1202,6 +1218,42 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                                 }))
                               }
                             />
+
+                            <div
+                              style={{
+                                marginTop: -8,
+                                marginBottom: 12,
+                                padding: '10px 14px',
+                                background: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: 8
+                              }}
+                            >
+                              <label
+                                style={{
+                                  display: 'block',
+                                  fontSize: 13,
+                                  fontWeight: 700,
+                                  color: '#1e3a8a',
+                                  marginBottom: 6
+                                }}
+                              >
+                                Overall Feedback — {refTitle}
+                              </label>
+                              <textarea
+                                className="form-control"
+                                rows={3}
+                                style={{ background: '#fff' }}
+                                placeholder={`Write overall feedback for ${refTitle} (strengths, key grammar/lexical issues, and next steps)...`}
+                                value={gradeTaskFeedbacks[tId] || ''}
+                                onChange={(e) =>
+                                  setGradeTaskFeedbacks((prev) => ({
+                                    ...prev,
+                                    [tId]: e.target.value
+                                  }))
+                                }
+                              />
+                            </div>
                           </div>
                         );
                       })
@@ -1295,16 +1347,18 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                     />
                   </div>
                 </div>
-                <div className="form-group">
-                  <label>Overall Teacher Feedback</label>
-                  <textarea
-                    className="form-control"
-                    rows={4}
-                    placeholder="Comment on strengths, key grammar/lexical issues, and next steps for improvement..."
-                    value={gradeFeedback}
-                    onChange={(e) => setGradeFeedback(e.target.value)}
-                  />
-                </div>
+                {gradingSub.skill !== 'writing' && (
+                  <div className="form-group">
+                    <label>Overall Teacher Feedback</label>
+                    <textarea
+                      className="form-control"
+                      rows={4}
+                      placeholder="Comment on strengths, key grammar/lexical issues, and next steps for improvement..."
+                      value={gradeFeedback}
+                      onChange={(e) => setGradeFeedback(e.target.value)}
+                    />
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                   {gradingSub.skill === 'writing' ? (
                     <button
@@ -1324,7 +1378,8 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                             status: gradeStatus,
                             band: gradeBand !== '' ? Number(gradeBand) : null,
                             criteria: Object.values(criteriaObj).some((v) => v !== null) ? criteriaObj : null,
-                            feedback: gradeFeedback,
+                            feedback: '',
+                            taskFeedbacks: gradeTaskFeedbacks,
                             writingAnnotations: gradeAnnotations
                           }
                         };

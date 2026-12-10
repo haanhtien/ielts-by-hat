@@ -1312,7 +1312,7 @@ app.put('/api/submissions/:id/grade', async (req, res, next) => {
     if (idx === -1) return res.status(404).json({ error: 'Submission not found.' });
 
     const prev = db.submissions[idx].teacherGrade || {};
-    const { status, band, criteria, feedback, writingAnnotations } = req.body || {};
+    const { status, band, criteria, feedback, taskFeedbacks, writingAnnotations } = req.body || {};
 
     const nextStatus = status === 'graded' || status === 'pending' ? status : prev.status || 'graded';
     const nextBand =
@@ -1324,6 +1324,7 @@ app.put('/api/submissions/:id/grade', async (req, res, next) => {
       band: nextBand,
       criteria: criteria !== undefined ? criteria : prev.criteria ?? null,
       feedback: feedback !== undefined ? String(feedback || '') : prev.feedback ?? '',
+      taskFeedbacks: taskFeedbacks !== undefined ? taskFeedbacks : prev.taskFeedbacks ?? null,
       writingAnnotations: writingAnnotations !== undefined ? writingAnnotations : prev.writingAnnotations ?? null,
       gradedAt: nextStatus === 'graded' ? new Date().toISOString() : prev.gradedAt ?? null
     };

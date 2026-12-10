@@ -7,6 +7,7 @@ import {
   X,
   Eye,
   Undo2,
+  RotateCcw,
   Sparkles,
   Highlighter
 } from 'lucide-react';
@@ -38,7 +39,8 @@ function resolveDomPoint(rootEl, node, offset) {
     if (!child) return { space: 'orig', pos: 0 };
     if (offset >= rootEl.childNodes.length) {
       if (child.dataset?.kind === 'ins') {
-        return { space: 'ins', sugId: child.dataset.sugId, offset: (child.textContent || '').length };
+        const insEnd = child.dataset.insEnd !== undefined ? Number(child.dataset.insEnd) : (child.textContent || '').length;
+        return { space: 'ins', sugId: child.dataset.sugId, offset: insEnd };
       }
       if (child.dataset?.origEnd !== undefined) {
         return { space: 'orig', pos: Number(child.dataset.origEnd) };
@@ -50,9 +52,10 @@ function resolveDomPoint(rootEl, node, offset) {
   let el = node.nodeType === 1 ? node : node.parentElement;
   while (el && el !== rootEl) {
     if (el.dataset?.kind === 'ins') {
+      const insStart = Number(el.dataset.insStart || 0);
       const len = (el.textContent || '').length;
       const charOffset = node.nodeType === 3 ? offset : offset === 0 ? 0 : len;
-      return { space: 'ins', sugId: el.dataset.sugId, offset: Math.max(0, Math.min(len, charOffset)) };
+      return { space: 'ins', sugId: el.dataset.sugId, offset: insStart + Math.max(0, Math.min(len, charOffset)) };
     }
     if (el.dataset?.kind === 'orig') {
       const origStart = Number(el.dataset.origStart);
@@ -121,12 +124,13 @@ function normalizeSuggestions(list, essayText) {
  *   Layer 2: Comments (colored highlight backgrounds that can overlap ANY suggestion!)
  */
 function buildAtomicRuns(essayText, suggestions, comments) {
+  const origComments = comments.filter((c) => c.targetKind !== 'ins');
   const pointSet = new Set([0, essayText.length]);
   suggestions.forEach((s) => {
     pointSet.add(Math.max(0, Math.min(essayText.length, s.start)));
     pointSet.add(Math.max(0, Math.min(essayText.length, s.end)));
   });
-  comments.forEach((c) => {
+  origComments.forEach((c) => {
     pointSet.add(Math.max(0, Math.min(essayText.length, c.start)));
     pointSet.add(Math.max(0, Math.min(essayText.length, c.end)));
   });
@@ -140,13 +144,55 @@ function buildAtomicRuns(essayText, suggestions, comments) {
     // 1. Insertions anchored at exact point p (pure inserts start===end===p, or replacement inserts where end===p)
     const insertsHere = suggestions.filter((s) => s.end === p && s.suggestedText.length > 0);
     for (const sug of insertsHere) {
-      const coveringComment = comments.find((c) => c.start <= p && c.end > p);
-      runs.push({
-        type: 'ins',
-        key: `ins-${sug.id}`,
-        sug,
-        comment: coveringComment || null
-      });
+      const insLen = sug.suggestedText.length;
+      const coveringOrigComment = origComments.find(
+        (c) =>
+          (c.start < p && c.end > p) ||
+          (sug.end > sug.start && c.start <= sug.start && c.end >= sug.end) ||
+          (Array.isArray(c.includeSugIds) && c.includeSugIds.includes(sug.id))
+      );
+      const insSpecificComments = comments
+        .filter((c) => c.targetKind === 'ins' && c.sugId === sug.id)
+        .map((c) => ({
+          ...c,
+          insStart: Math.max(0, Math.min(insLen, Number(c.insStart) || 0)),
+          insEnd: Math.max(0, Math.min(insLen, Number(c.insEnd) || 0))
+        }))
+        .filter((c) => c.insEnd > c.insStart);
+
+      if (insSpecificComments.length === 0) {
+        runs.push({
+          type: 'ins',
+          key: `ins-${sug.id}-0-${insLen}`,
+          sug,
+          insStart: 0,
+          insEnd: insLen,
+          text: sug.suggestedText,
+          comment: coveringOrigComment || null
+        });
+      } else {
+        const subPtsSet = new Set([0, insLen]);
+        insSpecificComments.forEach((c) => {
+          subPtsSet.add(c.insStart);
+          subPtsSet.add(c.insEnd);
+        });
+        const subPts = [...subPtsSet].sort((a, b) => a - b);
+        for (let k = 0; k < subPts.length - 1; k++) {
+          const a = subPts[k];
+          const b = subPts[k + 1];
+          if (b <= a) continue;
+          const exactInsComm = insSpecificComments.find((c) => c.insStart <= a && c.insEnd >= b);
+          runs.push({
+            type: 'ins',
+            key: `ins-${sug.id}-${a}-${b}`,
+            sug,
+            insStart: a,
+            insEnd: b,
+            text: sug.suggestedText.slice(a, b),
+            comment: exactInsComm || coveringOrigComment || null
+          });
+        }
+      }
     }
 
     // 2. Original text interval [p, nextP]
@@ -154,8 +200,8 @@ function buildAtomicRuns(essayText, suggestions, comments) {
       const nextP = pts[i + 1];
       if (nextP > p) {
         const coveringSug = suggestions.find((s) => s.start <= p && s.end >= nextP && s.end > s.start);
-        const coveringComment = comments.find((c) => c.start <= p && c.end >= nextP);
-        const endingComment = comments.find((c) => c.end === nextP);
+        const coveringComment = origComments.find((c) => c.start <= p && c.end >= nextP);
+        const endingComment = origComments.find((c) => c.end === nextP);
         runs.push({
           type: 'orig',
           key: `orig-${p}-${nextP}`,
@@ -206,13 +252,36 @@ export default function WritingAnnotator({
     [annotations, essayText]
   );
 
-  const comments = useMemo(
-    () =>
-      (annotations || [])
-        .filter((a) => a && a.kind !== 'suggestion' && a.end > a.start && a.start >= 0 && a.end <= essayText.length)
-        .sort((a, b) => a.start - b.start),
-    [annotations, essayText.length]
-  );
+  const comments = useMemo(() => {
+    const sugMap = new Map(suggestions.map((s) => [s.id, s]));
+    return (annotations || [])
+      .filter((a) => {
+        if (!a || a.kind === 'suggestion') return false;
+        if (a.targetKind === 'ins') {
+          const parent = sugMap.get(a.sugId);
+          return Boolean(parent && parent.suggestedText.length > 0 && Number(a.insEnd) > Number(a.insStart));
+        }
+        return a.end > a.start && a.start >= 0 && a.end <= essayText.length;
+      })
+      .map((a) => {
+        if (a.targetKind === 'ins') {
+          const parent = sugMap.get(a.sugId);
+          const insStart = Math.max(0, Math.min(parent.suggestedText.length, Number(a.insStart) || 0));
+          const insEnd = Math.max(insStart, Math.min(parent.suggestedText.length, Number(a.insEnd) || 0));
+          return {
+            ...a,
+            start: parent.end,
+            end: parent.end,
+            insStart,
+            insEnd,
+            originalText: parent.suggestedText.slice(insStart, insEnd) || a.originalText || ''
+          };
+        }
+        return a;
+      })
+      .filter((a) => (a.targetKind === 'ins' ? a.insEnd > a.insStart : true))
+      .sort((a, b) => a.start - b.start || (a.insStart || 0) - (b.insStart || 0));
+  }, [annotations, essayText.length, suggestions]);
 
   const allCardsOrdered = useMemo(() => {
     return [...suggestions, ...comments].sort((a, b) => a.start - b.start || (a.kind === 'suggestion' ? -1 : 1));
@@ -265,8 +334,15 @@ export default function WritingAnnotator({
     };
 
     if (target.space === 'ins') {
-      const el = essayRef.current.querySelector(`[data-kind="ins"][data-sug-id="${target.sugId}"]`);
-      if (el && placeInEl(el, target.offset)) return;
+      const insEls = [...essayRef.current.querySelectorAll(`[data-kind="ins"][data-sug-id="${target.sugId}"]`)];
+      for (const el of insEls) {
+        const s = Number(el.dataset.insStart || 0);
+        const e = el.dataset.insEnd !== undefined ? Number(el.dataset.insEnd) : s + (el.textContent || '').length;
+        if (target.offset >= s && target.offset <= e) {
+          if (placeInEl(el, target.offset - s)) return;
+        }
+      }
+      if (insEls[0] && placeInEl(insEls[0], target.offset)) return;
     }
 
     if (target.space === 'orig') {
@@ -660,7 +736,7 @@ export default function WritingAnnotator({
     if (txt) applyInsertText(txt);
   };
 
-  // Detect highlighted selection ONLY to offer floating "+ Nhận xét & Highlight" button
+  // Detect highlighted selection (supports original text, green inserted text, AND restoring deleted text!)
   const checkSelectionForComment = () => {
     if (!editable || viewMode !== 'markup') {
       setSelPopup(null);
@@ -680,12 +756,86 @@ export default function WritingAnnotator({
 
     const startPt = resolveDomPoint(root, range.startContainer, range.startOffset);
     const endPt = resolveDomPoint(root, range.endContainer, range.endOffset);
+    if (!startPt || !endPt) {
+      setSelPopup(null);
+      return;
+    }
+
+    const rect = range.getBoundingClientRect();
+    const popupPos = {
+      top: Math.max(58, rect.top - 42),
+      left: Math.min(window.innerWidth - 260, Math.max(16, rect.left + rect.width / 2 - 110))
+    };
+
+    // Case A: Selection strictly inside ONE green inserted suggestion!
+    if (startPt.space === 'ins' && endPt.space === 'ins' && startPt.sugId === endPt.sugId) {
+      const sug = suggestions.find((s) => s.id === startPt.sugId);
+      if (!sug) {
+        setSelPopup(null);
+        return;
+      }
+      let insStart = Math.min(startPt.offset, endPt.offset);
+      let insEnd = Math.max(startPt.offset, endPt.offset);
+      while (insStart < insEnd && /\s/.test(sug.suggestedText[insStart])) insStart++;
+      while (insEnd > insStart && /\s/.test(sug.suggestedText[insEnd - 1])) insEnd--;
+      if (insEnd <= insStart) {
+        setSelPopup(null);
+        return;
+      }
+      setSelPopup({
+        ...popupPos,
+        targetKind: 'ins',
+        sugId: sug.id,
+        insStart,
+        insEnd,
+        start: sug.end,
+        end: sug.end,
+        originalText: sug.suggestedText.slice(insStart, insEnd),
+        hasDeletedOverlap: false
+      });
+      return;
+    }
+
     const p1 = toOrigPos(startPt, suggestions);
     const p2 = toOrigPos(endPt, suggestions);
     if (p1 === null || p2 === null) {
       setSelPopup(null);
       return;
     }
+
+    // Case B: Selection starts/ends on boundary right next to a green insertion (p1 === p2) -> highlight the insertion slice!
+    if (p1 === p2) {
+      const insPt = startPt.space === 'ins' ? startPt : endPt.space === 'ins' ? endPt : null;
+      if (insPt) {
+        const sug = suggestions.find((s) => s.id === insPt.sugId);
+        if (sug && sug.suggestedText.trim()) {
+          const isStartIns = startPt.space === 'ins';
+          let insStart = isStartIns ? insPt.offset : 0;
+          let insEnd = isStartIns ? sug.suggestedText.length : insPt.offset;
+          if (insStart > insEnd) [insStart, insEnd] = [insEnd, insStart];
+          while (insStart < insEnd && /\s/.test(sug.suggestedText[insStart])) insStart++;
+          while (insEnd > insStart && /\s/.test(sug.suggestedText[insEnd - 1])) insEnd--;
+          if (insEnd > insStart) {
+            setSelPopup({
+              ...popupPos,
+              targetKind: 'ins',
+              sugId: sug.id,
+              insStart,
+              insEnd,
+              start: sug.end,
+              end: sug.end,
+              originalText: sug.suggestedText.slice(insStart, insEnd),
+              hasDeletedOverlap: false
+            });
+            return;
+          }
+        }
+      }
+      setSelPopup(null);
+      return;
+    }
+
+    // Case C: Original text (and possibly spanning green insertions too!)
     let start = Math.min(p1, p2);
     let end = Math.max(p1, p2);
     while (start < end && /\s/.test(essayText[start])) start++;
@@ -695,19 +845,36 @@ export default function WritingAnnotator({
       return;
     }
 
-    const rect = range.getBoundingClientRect();
+    const touchedSugIds = [];
+    if (startPt.space === 'ins' && !touchedSugIds.includes(startPt.sugId)) touchedSugIds.push(startPt.sugId);
+    if (endPt.space === 'ins' && !touchedSugIds.includes(endPt.sugId)) touchedSugIds.push(endPt.sugId);
+    suggestions.forEach((s) => {
+      if (s.suggestedText && s.end >= start && s.end <= end && !touchedSugIds.includes(s.id)) {
+        touchedSugIds.push(s.id);
+      }
+    });
+
+    const hasDeletedOverlap = suggestions.some((s) => s.end > s.start && s.start < end && s.end > start);
+
     setSelPopup({
-      top: Math.max(58, rect.top - 42),
-      left: Math.min(window.innerWidth - 210, Math.max(16, rect.left + rect.width / 2 - 90)),
+      ...popupPos,
+      targetKind: 'orig',
       start,
       end,
-      originalText: essayText.slice(start, end)
+      includeSugIds: touchedSugIds,
+      originalText: sel.toString().trim() || essayText.slice(start, end),
+      hasDeletedOverlap
     });
   };
 
   const openCommentComposerFromPopup = () => {
     if (!selPopup) return;
     setCommentDraft({
+      targetKind: selPopup.targetKind || 'orig',
+      sugId: selPopup.sugId || null,
+      insStart: selPopup.insStart ?? null,
+      insEnd: selPopup.insEnd ?? null,
+      includeSugIds: selPopup.includeSugIds || [],
       start: selPopup.start,
       end: selPopup.end,
       originalText: selPopup.originalText,
@@ -723,6 +890,14 @@ export default function WritingAnnotator({
     const newComm = {
       id: makeId('cmt'),
       kind: 'comment',
+      targetKind: commentDraft.targetKind || 'orig',
+      sugId: commentDraft.sugId || undefined,
+      insStart: commentDraft.targetKind === 'ins' ? commentDraft.insStart : undefined,
+      insEnd: commentDraft.targetKind === 'ins' ? commentDraft.insEnd : undefined,
+      includeSugIds:
+        commentDraft.targetKind !== 'ins' && commentDraft.includeSugIds?.length
+          ? commentDraft.includeSugIds
+          : undefined,
       start: commentDraft.start,
       end: commentDraft.end,
       originalText: commentDraft.originalText,
@@ -734,6 +909,73 @@ export default function WritingAnnotator({
     setActiveId(newComm.id);
     setCommentDraft(null);
     commitChange(suggestions, nextComms, null);
+  };
+
+  // Keep original deleted text while preserving any suggested insertion (turns Replace "abc -> xyz" into Insert "xyz"!)
+  const restoreOriginalForSuggestion = (card) => {
+    if (!card || card.kind !== 'suggestion' || card.end <= card.start) return;
+    if (card.suggestedText) {
+      const nextSugs = suggestions.map((s) =>
+        s.id === card.id ? { ...s, start: s.end, end: s.end, originalText: '' } : s
+      );
+      commitChange(nextSugs, comments, { space: 'orig', pos: card.end });
+    } else {
+      commitChange(
+        suggestions.filter((s) => s.id !== card.id),
+        comments,
+        { space: 'orig', pos: card.start }
+      );
+    }
+  };
+
+  // Restore any deleted original text intersecting [from, to], keeping any green suggested insertions intact!
+  const restoreDeletedRange = (from, to) => {
+    const nextSugs = [];
+    for (const s of suggestions) {
+      if (s.end <= s.start || s.end <= from || s.start >= to) {
+        nextSugs.push(s);
+        continue;
+      }
+      if (from <= s.start && to >= s.end) {
+        // Entire deleted span restored -> keep green insertion as pure Insert at s.end!
+        if (s.suggestedText) {
+          nextSugs.push({ ...s, start: s.end, end: s.end, originalText: '' });
+        }
+      } else if (from <= s.start && to < s.end) {
+        // Restore left portion of deleted span
+        nextSugs.push({ ...s, start: to, originalText: essayText.slice(to, s.end) });
+      } else if (from > s.start && to >= s.end) {
+        // Restore right portion of deleted span; keep any green insertion anchored at original s.end
+        nextSugs.push({
+          ...s,
+          id: s.suggestedText ? makeId('sug') : s.id,
+          end: from,
+          originalText: essayText.slice(s.start, from),
+          suggestedText: ''
+        });
+        if (s.suggestedText) {
+          nextSugs.push({ ...s, start: s.end, end: s.end, originalText: '' });
+        }
+      } else {
+        // Restore middle slice -> split into left deletion + right replacement/deletion
+        nextSugs.push({
+          ...s,
+          id: makeId('sug'),
+          end: from,
+          originalText: essayText.slice(s.start, from),
+          suggestedText: '',
+          comment: ''
+        });
+        nextSugs.push({
+          ...s,
+          start: to,
+          originalText: essayText.slice(to, s.end)
+        });
+      }
+    }
+    setSelPopup(null);
+    window.getSelection()?.removeAllRanges();
+    commitChange(nextSugs, comments, { space: 'orig', pos: from });
   };
 
   const deleteCard = (card) => {
@@ -1003,19 +1245,31 @@ export default function WritingAnnotator({
           >
             {runs.map((run) => {
               if (run.type === 'ins') {
-                const isAct = activeId === run.sug.id;
+                const isAct = activeId === run.sug.id || (run.comment && activeId === run.comment.id);
                 const commStyle = run.comment ? CRITERIA_STYLES[run.comment.category] || CRITERIA_STYLES.LR : null;
                 return (
                   <span
                     key={run.key}
                     data-kind="ins"
                     data-sug-id={run.sug.id}
-                    className={`wa-ins ${isAct ? 'wa-active-ring' : ''}`}
-                    style={commStyle ? { boxShadow: `inset 0 0 0 999px ${commStyle.bg}66` } : undefined}
-                    title={run.sug.comment || undefined}
-                    onClick={() => focusItem(run.sug.id)}
+                    data-ins-start={run.insStart}
+                    data-ins-end={run.insEnd}
+                    className={`wa-ins ${commStyle ? 'wa-hl-comment' : ''} ${isAct ? 'wa-active-ring' : ''}`}
+                    style={
+                      commStyle
+                        ? {
+                            background: commStyle.bg,
+                            borderBottom: `2px solid ${commStyle.border}`
+                          }
+                        : undefined
+                    }
+                    title={run.comment?.comment || run.sug.comment || undefined}
+                    onClick={() => {
+                      if (run.comment) focusItem(run.comment.id);
+                      else focusItem(run.sug.id);
+                    }}
                   >
-                    {run.sug.suggestedText}
+                    {run.text}
                   </span>
                 );
               }
@@ -1205,6 +1459,22 @@ export default function WritingAnnotator({
                             <span style={{ margin: '0 4px', color: '#64748b' }}>→</span>
                           )}
                           {card.suggestedText && <span className="wa-ins">{card.suggestedText}</span>}
+                          {editable && card.originalText && card.suggestedText && !isEditingCard && (
+                            <div style={{ marginTop: 6 }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                style={{ padding: '2px 8px', fontSize: 11, color: '#0f2942' }}
+                                title="Remove strikethrough on original text while keeping your added text"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  restoreOriginalForSuggestion(card);
+                                }}
+                              >
+                                <RotateCcw size={11} /> Keep original &amp; insert only
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <div style={{ color: '#334155', fontStyle: 'italic' }}>
@@ -1327,19 +1597,45 @@ export default function WritingAnnotator({
         </div>
       </div>
 
-      {/* Google Docs Floating "+ Nhận xét & Highlight" Button (ONLY appears when text is highlighted!) */}
+      {/* Floating Selection Toolbar: Highlight & Comment (+ Restore Deleted Text when selecting strikethrough!) */}
       {editable && selPopup && (
-        <button
-          type="button"
-          className="wa-float-comment-btn"
-          style={{ top: selPopup.top, left: selPopup.left }}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            openCommentComposerFromPopup();
+        <div
+          style={{
+            position: 'fixed',
+            top: selPopup.top,
+            left: selPopup.left,
+            zIndex: 1200,
+            display: 'flex',
+            gap: 6,
+            alignItems: 'center'
           }}
         >
-          <MessageSquarePlus size={15} /> Highlight & Comment
-        </button>
+          <button
+            type="button"
+            className="wa-float-comment-btn"
+            style={{ position: 'static' }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              openCommentComposerFromPopup();
+            }}
+          >
+            <MessageSquarePlus size={15} /> Highlight &amp; Comment
+          </button>
+          {selPopup.hasDeletedOverlap && (
+            <button
+              type="button"
+              className="wa-float-comment-btn"
+              style={{ position: 'static', background: '#0f766e' }}
+              title="Un-delete selected red strikethrough text (keeps any green insertions)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                restoreDeletedRange(selPopup.start, selPopup.end);
+              }}
+            >
+              <RotateCcw size={14} /> Restore Text
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

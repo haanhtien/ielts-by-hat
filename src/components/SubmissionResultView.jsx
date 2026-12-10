@@ -53,11 +53,15 @@ export default function SubmissionResultView({ submission, onBack }) {
   const hasWritingAnnotations =
     teacherGrade?.writingAnnotations &&
     Object.values(teacherGrade.writingAnnotations).some((arr) => Array.isArray(arr) && arr.length > 0);
+  const hasTaskFeedbacks =
+    teacherGrade?.taskFeedbacks &&
+    Object.values(teacherGrade.taskFeedbacks).some((v) => String(v || '').trim().length > 0);
   const hasGradingOrMarks =
     gradingStatus === 'graded' ||
     Boolean(autoScore) ||
     displayBand !== null ||
     Boolean(teacherGrade?.feedback) ||
+    Boolean(hasTaskFeedbacks) ||
     Boolean(hasWritingAnnotations);
 
   const fallbackTranscriptText =
@@ -422,6 +426,25 @@ export default function SubmissionResultView({ submission, onBack }) {
                     annotations={taskAnns}
                     editable={false}
                   />
+                  {teacherGrade?.taskFeedbacks?.[taskId]?.trim() && (
+                    <div
+                      style={{
+                        marginTop: -6,
+                        marginBottom: 12,
+                        padding: '12px 14px',
+                        background: '#eff6ff',
+                        border: '1px solid #93c5fd',
+                        borderRadius: 8
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: 13.5, color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                        <MessageSquare size={15} /> Teacher Overall Feedback — {taskTitle}
+                      </div>
+                      <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.65, fontSize: 13.5, color: '#1e293b' }}>
+                        {teacherGrade.taskFeedbacks[taskId]}
+                      </div>
+                    </div>
+                  )}
                   {sample?.sampleAnswer && (
                     <details style={{ marginTop: 6 }}>
                       <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--navy)', fontSize: 13.5 }}>

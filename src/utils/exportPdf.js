@@ -244,15 +244,32 @@ function normalizeWritingAnnotations(essayText, annotations = []) {
     .filter((s) => s.end > s.start || s.suggestedText.length > 0)
     .sort((a, b) => a.start - b.start || a.end - b.end);
 
+  const sugMap = new Map(suggestions.map((s) => [s.id, s]));
+
   const comments = list
-    .filter((a) => a && a.kind !== 'suggestion')
-    .map((c) => ({
-      ...c,
-      start: Math.max(0, Math.min(safeText.length, Number(c.start) || 0)),
-      end: Math.max(0, Math.min(safeText.length, Number(c.end) || 0))
-    }))
-    .filter((c) => c.end > c.start)
-    .sort((a, b) => a.start - b.start || a.end - b.end);
+    .filter((a) => {
+      if (!a || a.kind === 'suggestion') return false;
+      if (a.targetKind === 'ins') {
+        const parent = sugMap.get(a.sugId);
+        return Boolean(parent && parent.suggestedText.length > 0 && Number(a.insEnd) > Number(a.insStart));
+      }
+      return true;
+    })
+    .map((c) => {
+      if (c.targetKind === 'ins') {
+        const parent = sugMap.get(c.sugId);
+        const insStart = Math.max(0, Math.min(parent.suggestedText.length, Number(c.insStart) || 0));
+        const insEnd = Math.max(insStart, Math.min(parent.suggestedText.length, Number(c.insEnd) || 0));
+        return { ...c, start: parent.end, end: parent.end, insStart, insEnd };
+      }
+      return {
+        ...c,
+        start: Math.max(0, Math.min(safeText.length, Number(c.start) || 0)),
+        end: Math.max(0, Math.min(safeText.length, Number(c.end) || 0))
+      };
+    })
+    .filter((c) => (c.targetKind === 'ins' ? c.insEnd > c.insStart : c.end > c.start))
+    .sort((a, b) => a.start - b.start || (a.insStart || 0) - (b.insStart || 0));
 
   return { suggestions, comments };
 }
@@ -276,6 +293,7 @@ function buildRevisedEssayText(essayText, suggestions = []) {
 function renderMarkedEssayHtml(essayText, annotations = []) {
   const safeText = String(essayText || '');
   const { suggestions, comments } = normalizeWritingAnnotations(safeText, annotations);
+  const origComments = comments.filter((c) => c.targetKind !== 'ins');
 
   if (suggestions.length === 0 && comments.length === 0) {
     return {
@@ -291,7 +309,7 @@ function renderMarkedEssayHtml(essayText, annotations = []) {
     pointSet.add(s.start);
     pointSet.add(s.end);
   });
-  comments.forEach((c) => {
+  origComments.forEach((c) => {
     pointSet.add(c.start);
     pointSet.add(c.end);
   });
@@ -302,15 +320,57 @@ function renderMarkedEssayHtml(essayText, annotations = []) {
     const p = pts[i];
     const insertsHere = suggestions.filter((s) => s.end === p && s.suggestedText.length > 0);
     for (const sug of insertsHere) {
-      markedHtml += `<span class="pdf-ins">${escapeHtml(sug.suggestedText)}</span>`;
+      const insLen = sug.suggestedText.length;
+      const insComms = comments.filter((c) => c.targetKind === 'ins' && c.sugId === sug.id);
+      const coveringOrig = origComments.find(
+        (c) =>
+          (c.start < p && c.end > p) ||
+          (sug.end > sug.start && c.start <= sug.start && c.end >= sug.end) ||
+          (Array.isArray(c.includeSugIds) && c.includeSugIds.includes(sug.id))
+      );
+
+      if (insComms.length === 0) {
+        if (coveringOrig) {
+          const st = CRITERIA_META[coveringOrig.category || coveringOrig.criterion] || CRITERIA_META.LR;
+          markedHtml += `<span class="pdf-ins" style="background:${st.bg};border-bottom:2px solid ${st.border};">${escapeHtml(sug.suggestedText)}</span>`;
+        } else {
+          markedHtml += `<span class="pdf-ins">${escapeHtml(sug.suggestedText)}</span>`;
+        }
+      } else {
+        const subPtsSet = new Set([0, insLen]);
+        insComms.forEach((c) => {
+          subPtsSet.add(c.insStart);
+          subPtsSet.add(c.insEnd);
+        });
+        const subPts = [...subPtsSet].sort((a, b) => a - b);
+        for (let k = 0; k < subPts.length - 1; k++) {
+          const a = subPts[k];
+          const b = subPts[k + 1];
+          if (b <= a) continue;
+          const piece = sug.suggestedText.slice(a, b);
+          const cov = insComms.find((c) => c.insStart <= a && c.insEnd >= b) || coveringOrig;
+          const ending = insComms.find((c) => c.insEnd === b);
+          if (cov) {
+            const st = CRITERIA_META[cov.category || cov.criterion] || CRITERIA_META.LR;
+            markedHtml += `<span class="pdf-ins" style="background:${st.bg};border-bottom:2px solid ${st.border};">${escapeHtml(piece)}</span>`;
+          } else {
+            markedHtml += `<span class="pdf-ins">${escapeHtml(piece)}</span>`;
+          }
+          if (ending) {
+            const st = CRITERIA_META[ending.category || ending.criterion] || CRITERIA_META.LR;
+            const num = commentIndexMap.get(ending.id) || '';
+            markedHtml += `<span class="pdf-sup" style="background:${st.border};">${num}</span>`;
+          }
+        }
+      }
     }
     if (i < pts.length - 1) {
       const nextP = pts[i + 1];
       if (nextP > p) {
         const chunk = safeText.slice(p, nextP);
         const coveringSug = suggestions.find((s) => s.start <= p && s.end >= nextP && s.end > s.start);
-        const coveringComment = comments.find((c) => c.start <= p && c.end >= nextP);
-        const endingComment = comments.find((c) => c.end === nextP);
+        const coveringComment = origComments.find((c) => c.start <= p && c.end >= nextP);
+        const endingComment = origComments.find((c) => c.end === nextP);
 
         let inner = escapeHtml(chunk);
         if (coveringSug) {
@@ -333,7 +393,10 @@ function renderMarkedEssayHtml(essayText, annotations = []) {
   const notesItems = [];
   comments.forEach((c, idx) => {
     const st = CRITERIA_META[c.category || c.criterion] || CRITERIA_META.LR;
-    const excerpt = safeText.slice(c.start, c.end);
+    const excerpt =
+      c.targetKind === 'ins'
+        ? c.originalText || ''
+        : c.originalText || safeText.slice(c.start, c.end);
     notesItems.push(`
       <div class="pdf-no-break" style="border-left:3.5px solid ${st.border};background:#f8fafc;padding:7px 10px;border-radius:0 6px 6px 0;margin-bottom:7px;">
         <div style="font-size:11px;font-weight:700;color:${st.text};margin-bottom:3px;">
@@ -558,6 +621,13 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
       const essayStr = String(text || '');
       const wc = countWords(essayStr);
       const taskAnns = includeGrading ? teacherGrade?.writingAnnotations?.[taskId] || [] : [];
+      const taskFb = includeGrading ? String(teacherGrade?.taskFeedbacks?.[taskId] || '').trim() : '';
+      const taskFeedbackHtml = taskFb
+        ? `<div class="pdf-card pdf-no-break" style="margin-top:10px;background:#eff6ff;border-color:#93c5fd;">
+             <div style="font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:4px;">Teacher Overall Feedback — ${escapeHtml(taskTitle)}:</div>
+             <div style="font-size:11.5px;color:#1e293b;white-space:pre-wrap;line-height:1.65;">${nl2br(taskFb)}</div>
+           </div>`
+        : '';
       const promptBlockHtml =
         promptObj?.prompt || promptObj?.imageUrl
           ? `<div class="pdf-card pdf-no-break" style="background:#f8fafc;border-left:3.5px solid #0f2942;margin-bottom:10px;">
@@ -590,6 +660,7 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
                    </div>`
                 : ''
             }
+            ${taskFeedbackHtml}
             ${
               sample?.sampleAnswer
                 ? `<div style="margin-top:12px;">
@@ -606,6 +677,7 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
             <div class="pdf-section-title">${escapeHtml(taskTitle)} (${wc} words)</div>
             ${promptBlockHtml}
             <div class="pdf-essay-box">${essayStr ? escapeHtml(essayStr) : '<em>(No essay submitted)</em>'}</div>
+            ${taskFeedbackHtml}
             ${
               includeGrading && sample?.sampleAnswer
                 ? `<div style="margin-top:10px;">
