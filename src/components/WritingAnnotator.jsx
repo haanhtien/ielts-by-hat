@@ -13,13 +13,39 @@ import {
 } from 'lucide-react';
 
 export const CRITERIA_STYLES = {
-  GRA: { id: 'GRA', label: 'Grammar (GRA)', short: 'GRA', bg: '#fecdd3', border: '#e11d48', text: '#881337' },
-  LR: { id: 'LR', label: 'Lexical Resource (LR)', short: 'LR', bg: '#fef08a', border: '#ca8a04', text: '#713f12' },
-  CC: { id: 'CC', label: 'Coherence (CC)', short: 'CC', bg: '#bfdbfe', border: '#2563eb', text: '#1e3a8a' },
-  TR: { id: 'TR', label: 'Task Response (TR)', short: 'TR', bg: '#e9d5ff', border: '#9333ea', text: '#581c87' },
-  BETTER_PHRASING: { id: 'BETTER_PHRASING', label: 'Better Phrasing', short: 'Better Phrasing', bg: '#99f6e4', border: '#0d9488', text: '#115e59' },
-  PRAISE: { id: 'PRAISE', label: 'Great Expression', short: 'Praise', bg: '#bbf7d0', border: '#16a34a', text: '#14532d' }
+  LR: { id: 'LR', label: 'Yellow', short: 'Yellow', bg: '#fef08a', border: '#ca8a04', text: '#713f12' },
+  GRA: { id: 'GRA', label: 'Pink', short: 'Pink', bg: '#fecdd3', border: '#e11d48', text: '#881337' },
+  CC: { id: 'CC', label: 'Blue', short: 'Blue', bg: '#bfdbfe', border: '#2563eb', text: '#1e3a8a' },
+  TR: { id: 'TR', label: 'Purple', short: 'Purple', bg: '#e9d5ff', border: '#9333ea', text: '#581c87' },
+  BETTER_PHRASING: { id: 'BETTER_PHRASING', label: 'Teal', short: 'Teal', bg: '#99f6e4', border: '#0d9488', text: '#115e59' },
+  PRAISE: { id: 'PRAISE', label: 'Green', short: 'Green', bg: '#bbf7d0', border: '#16a34a', text: '#14532d' }
 };
+
+function getCardOrderTuple(card) {
+  const start = Number(card?.start) || 0;
+  const end = Number(card?.end) || start;
+  if (card?.kind === 'suggestion') {
+    // Pure insertion renders at `start` before original text [start, ...]
+    if (start === end) return [start, 0, 0, end];
+    // Deletion / Replace starts at original text [start, end]
+    return [start, 2, 0, end];
+  }
+  if (card?.targetKind === 'ins') {
+    // Highlight inside inserted text at `start` (= parent.end), ordered by insStart
+    return [start, 1, Number(card.insStart) || 0, Number(card.insEnd) || 0];
+  }
+  // Highlight on original text [start, end]
+  return [start, 2, 1, end];
+}
+
+function compareCardReadingOrder(a, b) {
+  const ta = getCardOrderTuple(a);
+  const tb = getCardOrderTuple(b);
+  for (let i = 0; i < ta.length; i++) {
+    if (ta[i] !== tb[i]) return ta[i] - tb[i];
+  }
+  return String(a?.id || '').localeCompare(String(b?.id || ''));
+}
 
 function makeId(prefix = 'ann') {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -284,7 +310,7 @@ export default function WritingAnnotator({
   }, [annotations, essayText.length, suggestions]);
 
   const allCardsOrdered = useMemo(() => {
-    return [...suggestions, ...comments].sort((a, b) => a.start - b.start || (a.kind === 'suggestion' ? -1 : 1));
+    return [...suggestions, ...comments].sort(compareCardReadingOrder);
   }, [suggestions, comments]);
 
   const runs = useMemo(
@@ -1005,7 +1031,7 @@ export default function WritingAnnotator({
     if (card.kind === 'suggestion') {
       const nextSugs = suggestions.map((s) =>
         s.id === card.id
-          ? { ...s, category: editCategory, suggestedText: editSuggested, comment: editComment.trim() }
+          ? { ...s, suggestedText: editSuggested, comment: editComment.trim() }
           : s
       );
       commitChange(nextSugs, comments);
@@ -1165,26 +1191,35 @@ export default function WritingAnnotator({
             </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--navy)' }}>Criterion / Color:</span>
-            {Object.values(CRITERIA_STYLES).map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setCommentDraft({ ...commentDraft, category: c.id })}
-                style={{
-                  border: `2px solid ${commentDraft.category === c.id ? c.border : 'transparent'}`,
-                  background: c.bg,
-                  color: c.text,
-                  padding: '3px 10px',
-                  borderRadius: 999,
-                  fontSize: 12,
-                  fontWeight: 700
-                }}
-              >
-                {c.label}
-              </button>
-            ))}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--navy)' }}>Highlight Color:</span>
+            {Object.values(CRITERIA_STYLES).map((c) => {
+              const selected = commentDraft.category === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  title={c.label}
+                  aria-label={c.label}
+                  onClick={() => setCommentDraft({ ...commentDraft, category: c.id })}
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: '50%',
+                    border: `2.5px solid ${selected ? c.border : '#cbd5e1'}`,
+                    background: c.bg,
+                    padding: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: selected ? `0 0 0 2px #fff, 0 0 0 4px ${c.border}` : 'none',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {selected && <Check size={12} color={c.text} />}
+                </button>
+              );
+            })}
           </div>
 
           <div className="form-group" style={{ marginBottom: 10 }}>
@@ -1349,7 +1384,7 @@ export default function WritingAnnotator({
             ) : (
               visibleCards.map((card, i) => {
                 const isSug = card.kind === 'suggestion';
-                const styleObj = CRITERIA_STYLES[card.category] || (isSug ? CRITERIA_STYLES.GRA : CRITERIA_STYLES.LR);
+                const styleObj = CRITERIA_STYLES[card.category] || CRITERIA_STYLES.LR;
                 const isAct = activeId === card.id;
                 const isEditingCard = editingId === card.id;
 
@@ -1359,28 +1394,28 @@ export default function WritingAnnotator({
                     : card.suggestedText
                       ? 'Insert'
                       : 'Delete'
-                  : 'Highlight & Comment';
+                  : 'Highlight';
 
                 return (
                   <div
                     key={card.id}
                     id={`wa-card-${card.id}`}
                     className={`wa-card ${isAct ? 'active' : ''}`}
-                    style={{ borderLeft: `4px solid ${isSug ? '#16a34a' : styleObj.border}` }}
+                    style={{ borderLeft: `4px solid ${isSug ? '#64748b' : styleObj.border}` }}
                     onClick={() => setActiveId(card.id)}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 6 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                         <span
                           className="wa-badge-num"
-                          style={{ marginLeft: 0, verticalAlign: 'middle', background: isSug ? '#15803d' : styleObj.border }}
+                          style={{ marginLeft: 0, verticalAlign: 'middle', background: isSug ? '#334155' : styleObj.border }}
                         >
                           #{i + 1}
                         </span>
                         <span
                           style={{
-                            background: isSug ? '#dcfce7' : styleObj.bg,
-                            color: isSug ? '#166534' : styleObj.text,
+                            background: isSug ? '#f1f5f9' : styleObj.bg,
+                            color: isSug ? '#334155' : styleObj.text,
                             fontSize: 11,
                             fontWeight: 700,
                             padding: '2px 7px',
@@ -1389,34 +1424,34 @@ export default function WritingAnnotator({
                         >
                           {actionLabel}
                         </span>
-                        {editable && !isEditingCard ? (
-                          <select
-                            aria-label="IELTS Criterion"
-                            value={card.category || (isSug ? 'GRA' : 'LR')}
+                        {!isSug && editable && !isEditingCard && (
+                          <div
                             onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              e.stopPropagation();
-                              updateCardCategory(card, e.target.value);
-                            }}
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: 700,
-                              color: styleObj.text,
-                              background: styleObj.bg,
-                              border: `1px solid ${styleObj.border}`,
-                              borderRadius: 999,
-                              padding: '1px 6px',
-                              cursor: 'pointer'
-                            }}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 2 }}
                           >
-                            {Object.values(CRITERIA_STYLES).map((c) => (
-                              <option key={c.id} value={c.id}>{c.short}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span style={{ fontSize: 11, fontWeight: 700, color: styleObj.text }}>
-                            ({styleObj.short})
-                          </span>
+                            {Object.values(CRITERIA_STYLES).map((c) => {
+                              const selected = (card.category || 'LR') === c.id;
+                              return (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  title={`Highlight ${c.label}`}
+                                  aria-label={`Highlight ${c.label}`}
+                                  onClick={() => updateCardCategory(card, c.id)}
+                                  style={{
+                                    width: 14,
+                                    height: 14,
+                                    borderRadius: '50%',
+                                    border: `1.5px solid ${selected ? c.border : '#cbd5e1'}`,
+                                    background: c.bg,
+                                    padding: 0,
+                                    cursor: 'pointer',
+                                    boxShadow: selected ? `0 0 0 1.5px ${c.border}` : 'none'
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
 
@@ -1486,16 +1521,32 @@ export default function WritingAnnotator({
                     {/* Edit or Display Comment + Always-Ready Quick Comment Box for Every Edit/Highlight */}
                     {isEditingCard ? (
                       <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 6 }}>
-                        <select
-                          className="form-control"
-                          style={{ padding: '4px 8px', fontSize: 12, marginBottom: 6 }}
-                          value={editCategory}
-                          onChange={(e) => setEditCategory(e.target.value)}
-                        >
-                          {Object.values(CRITERIA_STYLES).map((c) => (
-                            <option key={c.id} value={c.id}>{c.label}</option>
-                          ))}
-                        </select>
+                        {!isSug && (
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+                            <span style={{ fontSize: 11.5, fontWeight: 600, color: '#475569' }}>Color:</span>
+                            {Object.values(CRITERIA_STYLES).map((c) => {
+                              const selected = editCategory === c.id;
+                              return (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  title={c.label}
+                                  onClick={() => setEditCategory(c.id)}
+                                  style={{
+                                    width: 18,
+                                    height: 18,
+                                    borderRadius: '50%',
+                                    border: `2px solid ${selected ? c.border : '#cbd5e1'}`,
+                                    background: c.bg,
+                                    padding: 0,
+                                    cursor: 'pointer',
+                                    boxShadow: selected ? `0 0 0 1.5px ${c.border}` : 'none'
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
                         {isSug && (
                           <input
                             className="form-control"

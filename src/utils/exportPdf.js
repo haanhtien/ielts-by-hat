@@ -390,37 +390,53 @@ function renderMarkedEssayHtml(essayText, annotations = []) {
     }
   }
 
-  const notesItems = [];
-  comments.forEach((c, idx) => {
-    const st = CRITERIA_META[c.category || c.criterion] || CRITERIA_META.LR;
-    const excerpt =
-      c.targetKind === 'ins'
-        ? c.originalText || ''
-        : c.originalText || safeText.slice(c.start, c.end);
-    notesItems.push(`
-      <div class="pdf-no-break" style="border-left:3.5px solid ${st.border};background:#f8fafc;padding:7px 10px;border-radius:0 6px 6px 0;margin-bottom:7px;">
-        <div style="font-size:11px;font-weight:700;color:${st.text};margin-bottom:3px;">
-          [${idx + 1}] ${escapeHtml(st.label)} — “${escapeHtml(excerpt)}”
-        </div>
-        ${c.comment ? `<div style="font-size:11.5px;color:#334155;">${nl2br(c.comment)}</div>` : ''}
-      </div>
-    `);
+  const orderedNotes = [...suggestions, ...comments].sort((a, b) => {
+    const tup = (card) => {
+      const s = Number(card?.start) || 0;
+      const e = Number(card?.end) || s;
+      if (card?.kind === 'suggestion') return s === e ? [s, 0, 0, e] : [s, 2, 0, e];
+      if (card?.targetKind === 'ins') return [s, 1, Number(card.insStart) || 0, Number(card.insEnd) || 0];
+      return [s, 2, 1, e];
+    };
+    const ta = tup(a);
+    const tb = tup(b);
+    for (let k = 0; k < ta.length; k++) {
+      if (ta[k] !== tb[k]) return ta[k] - tb[k];
+    }
+    return 0;
   });
 
-  suggestions.forEach((s, idx) => {
-    const orig = safeText.slice(s.start, s.end);
-    const st = CRITERIA_META[s.category || s.criterion] || CRITERIA_META.GRA;
-    notesItems.push(`
-      <div class="pdf-no-break" style="border-left:3.5px solid #16a34a;background:#f0fdf4;padding:7px 10px;border-radius:0 6px 6px 0;margin-bottom:7px;">
-        <div style="font-size:11px;font-weight:700;color:#166534;margin-bottom:2px;">
-          Edit #${idx + 1} (${escapeHtml(st.label)}):
-          ${orig ? `<span class="pdf-del">${escapeHtml(orig)}</span>` : '<em>(Insert)</em>'}
-          &rarr;
-          ${s.suggestedText ? `<span class="pdf-ins">${escapeHtml(s.suggestedText)}</span>` : '<em>(Delete)</em>'}
+  const notesItems = orderedNotes.map((item, idx) => {
+    if (item.kind === 'suggestion') {
+      const orig = safeText.slice(item.start, item.end);
+      const actionLabel =
+        orig && item.suggestedText ? 'Replace' : item.suggestedText ? 'Insert' : 'Delete';
+      return `
+        <div class="pdf-no-break" style="border-left:3.5px solid #64748b;background:#f8fafc;padding:7px 10px;border-radius:0 6px 6px 0;margin-bottom:7px;">
+          <div style="font-size:11px;font-weight:700;color:#334155;margin-bottom:2px;">
+            #${idx + 1} ${actionLabel}:
+            ${orig ? `<span class="pdf-del">${escapeHtml(orig)}</span>` : ''}
+            ${orig && item.suggestedText ? ' &rarr; ' : ''}
+            ${item.suggestedText ? `<span class="pdf-ins">${escapeHtml(item.suggestedText)}</span>` : ''}
+          </div>
+          ${item.comment ? `<div style="font-size:11.5px;color:#334155;margin-top:3px;">${nl2br(item.comment)}</div>` : ''}
         </div>
-        ${s.comment ? `<div style="font-size:11.5px;color:#334155;margin-top:3px;">${nl2br(s.comment)}</div>` : ''}
+      `;
+    }
+    const st = CRITERIA_META[item.category || item.criterion] || CRITERIA_META.LR;
+    const excerpt =
+      item.targetKind === 'ins'
+        ? item.originalText || ''
+        : item.originalText || safeText.slice(item.start, item.end);
+    const hlNum = commentIndexMap.get(item.id) || '';
+    return `
+      <div class="pdf-no-break" style="border-left:3.5px solid ${st.border};background:#f8fafc;padding:7px 10px;border-radius:0 6px 6px 0;margin-bottom:7px;">
+        <div style="font-size:11px;font-weight:700;color:${st.text};margin-bottom:3px;">
+          #${idx + 1} Highlight${hlNum ? ` [${hlNum}]` : ''} — “${escapeHtml(excerpt)}”
+        </div>
+        ${item.comment ? `<div style="font-size:11.5px;color:#334155;">${nl2br(item.comment)}</div>` : ''}
       </div>
-    `);
+    `;
   });
 
   return {
