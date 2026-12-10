@@ -16,6 +16,7 @@ export const CRITERIA_STYLES = {
   LR: { id: 'LR', label: 'Lexical Resource (LR)', short: 'LR', bg: '#fef08a', border: '#ca8a04', text: '#713f12' },
   CC: { id: 'CC', label: 'Coherence (CC)', short: 'CC', bg: '#bfdbfe', border: '#2563eb', text: '#1e3a8a' },
   TR: { id: 'TR', label: 'Task Response (TR)', short: 'TR', bg: '#e9d5ff', border: '#9333ea', text: '#581c87' },
+  BETTER_PHRASING: { id: 'BETTER_PHRASING', label: 'Better Phrasing', short: 'Better Phrasing', bg: '#99f6e4', border: '#0d9488', text: '#115e59' },
   PRAISE: { id: 'PRAISE', label: 'Great Expression', short: 'Praise', bg: '#bbf7d0', border: '#16a34a', text: '#14532d' }
 };
 
