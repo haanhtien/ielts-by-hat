@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { exportSubmissionPdf } from '../utils/exportPdf.js';
 import { resolveImageUrl, resolvePdfEmbedUrl } from '../utils/media.js';
+import { toRenderableRichHtml } from '../utils/richText.js';
 import {
   fetchTests,
   fetchSubmissions,
@@ -1154,17 +1155,16 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                                 >
                                   {promptObj?.prompt && (
                                     <div
+                                      className="rich-content"
                                       style={{
-                                        whiteSpace: 'pre-wrap',
                                         fontSize: 13.5,
                                         lineHeight: 1.65,
                                         color: '#1e293b',
                                         maxHeight: 260,
                                         overflowY: 'auto'
                                       }}
-                                    >
-                                      {promptObj.prompt}
-                                    </div>
+                                      dangerouslySetInnerHTML={{ __html: toRenderableRichHtml(promptObj.prompt) }}
+                                    />
                                   )}
                                   {promptObj?.imageUrl && (
                                     <div

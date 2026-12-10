@@ -1,5 +1,6 @@
 import { getPartGroups, getQuestionTypeMeta } from '../questionTypes.js';
 import { isGoogleDriveUrl, resolveDirectDownloadUrl, resolveImageUrl } from './media.js';
+import { toRenderableRichHtml } from './richText.js';
 
 const CRITERIA_META = {
   GRA: { label: 'Grammar (GRA)', bg: '#fecdd3', border: '#e11d48', text: '#881337' },
@@ -196,6 +197,11 @@ async function exportHtmlToPdf(innerHtml, filename) {
         display: inline-block; font-size: 9px; font-weight: 800; color: #fff;
         padding: 0 4px; border-radius: 4px; margin-left: 2px; vertical-align: super; line-height: 1.4;
       }
+      .pdf-rich p { margin: 0 0 9px 0; line-height: 1.68; }
+      .pdf-rich p:last-child { margin-bottom: 0; }
+      .pdf-rich ul, .pdf-rich ol { margin: 0 0 9px 0; padding-left: 20px; }
+      .pdf-rich table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+      .pdf-rich th, .pdf-rich td { border: 1px solid #cbd5e1; padding: 5px 8px; text-align: left; }
     </style>
     <div class="pdf-root">${innerHtml}</div>
   `;
@@ -648,7 +654,7 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
         promptObj?.prompt || promptObj?.imageUrl
           ? `<div class="pdf-card pdf-no-break" style="background:#f8fafc;border-left:3.5px solid #0f2942;margin-bottom:10px;">
                <div style="font-size:11px;font-weight:700;color:#0f2942;margin-bottom:4px;">Question Prompt:</div>
-               ${promptObj.prompt ? `<div style="font-size:11.5px;color:#334155;white-space:pre-wrap;line-height:1.6;">${nl2br(promptObj.prompt)}</div>` : ''}
+               ${promptObj.prompt ? `<div class="pdf-rich" style="font-size:11.5px;color:#334155;">${toRenderableRichHtml(promptObj.prompt)}</div>` : ''}
                ${promptObj.imageUrl ? `<div style="margin-top:8px;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(promptObj.imageUrl))}" style="max-width:100%;max-height:260px;border:1px solid #cbd5e1;border-radius:6px;" /></div>` : ''}
              </div>`
           : '';
@@ -791,13 +797,10 @@ export async function downloadQuestionPaper(test) {
         bodyHtml += `<div style="margin:10px 0;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(part.imageUrl))}" style="max-width:100%;max-height:360px;border:1px solid #cbd5e1;border-radius:6px;" /></div>`;
       }
       if (part.contextText) {
-        bodyHtml += `<div class="pdf-card" style="background:#f8fafc;white-space:pre-wrap;">${nl2br(part.contextText)}</div>`;
+        bodyHtml += `<div class="pdf-card pdf-rich" style="background:#f8fafc;">${toRenderableRichHtml(part.contextText)}</div>`;
       }
       if (part.passageContent) {
-        const paras = Array.isArray(part.passageContent)
-          ? part.passageContent
-          : String(part.passageContent).split('\n\n').filter(Boolean);
-        bodyHtml += `<div class="pdf-card">${paras.map((p) => `<p style="margin:0 0 9px 0;line-height:1.7;">${nl2br(p)}</p>`).join('')}</div>`;
+        bodyHtml += `<div class="pdf-card pdf-rich">${toRenderableRichHtml(part.passageContent)}</div>`;
       }
 
       const groups = getPartGroups(part);
@@ -807,7 +810,7 @@ export async function downloadQuestionPaper(test) {
         bodyHtml += `<div class="pdf-card" style="background:#f8fafc;">`;
         bodyHtml += `<div style="font-weight:700;color:#0f2942;margin-bottom:4px;">${escapeHtml(group.title || meta.shortLabel)}</div>`;
         if (group.instructions) {
-          bodyHtml += `<div style="font-size:11.5px;color:#334155;font-style:italic;margin-bottom:8px;">${escapeHtml(group.instructions)}</div>`;
+          bodyHtml += `<div class="pdf-rich" style="font-size:11.5px;color:#334155;margin-bottom:8px;">${toRenderableRichHtml(group.instructions)}</div>`;
         }
         if (group.imageUrl) {
           bodyHtml += `<div style="margin:8px 0;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(group.imageUrl))}" style="max-width:100%;max-height:320px;border:1px solid #cbd5e1;border-radius:6px;" /></div>`;
@@ -844,8 +847,8 @@ export async function downloadQuestionPaper(test) {
       bodyHtml += `
         <div class="pdf-section pdf-no-break">
           <div class="pdf-section-title">${escapeHtml(task.title || `Writing Task ${idx + 1}`)} (${escapeHtml(task.suggestedMinutes || 20)} mins • Min ${escapeHtml(task.minWords || 150)} words)</div>
-          <div class="pdf-card">
-            <div style="white-space:pre-wrap;line-height:1.7;">${nl2br(task.prompt || '')}</div>
+          <div class="pdf-card pdf-rich">
+            <div>${toRenderableRichHtml(task.prompt || '')}</div>
             ${task.imageUrl ? `<div style="margin-top:12px;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(task.imageUrl))}" style="max-width:100%;max-height:380px;border:1px solid #cbd5e1;border-radius:6px;" /></div>` : ''}
           </div>
         </div>

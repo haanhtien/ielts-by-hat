@@ -17,6 +17,8 @@ import {
 import { createTest, updateTest, uploadFile, parsePdfToTest, parseAnswerKeyPdf } from '../api.js';
 import { QUESTION_TYPES, getQuestionTypeMeta, getPartGroups } from '../questionTypes.js';
 import { isGoogleDriveUrl, resolveAudioPlaybackUrl, resolveImageUrl } from '../utils/media.js';
+import RichTextEditor from './RichTextEditor.jsx';
+import { isRichHtml, sanitizeRichHtml } from '../utils/richText.js';
 
 function createBlankAnswerSheet(count = 13) {
   return Array.from({ length: count }, (_, i) => ({
@@ -625,16 +627,28 @@ export default function TestEditorModal({
     if (!isDirectPdf && (payload.skill === 'listening' || payload.skill === 'reading')) {
       payload.parts = renumberParts(payload.parts || []);
       if (payload.skill === 'reading') {
-        payload.parts = payload.parts.map((p) => ({
-          ...p,
-          passageContent: Array.isArray(p.passageContent)
-            ? p.passageContent.filter((x) => x.trim() !== '')
-            : String(p.passageContent || '')
-                .split(/\n\s*\n/)
-                .map((x) => x.trim())
-                .filter(Boolean)
-        }));
+        payload.parts = payload.parts.map((p) => {
+          if (typeof p.passageContent === 'string' && isRichHtml(p.passageContent)) {
+            return { ...p, passageContent: sanitizeRichHtml(p.passageContent) };
+          }
+          return {
+            ...p,
+            passageContent: Array.isArray(p.passageContent)
+              ? p.passageContent.filter((x) => String(x || '').trim() !== '')
+              : String(p.passageContent || '')
+                  .split(/\n\s*\n/)
+                  .map((x) => x.trim())
+                  .filter(Boolean)
+          };
+        });
       }
+    }
+    if (payload.skill === 'speaking' && Array.isArray(payload.speakingParts)) {
+      payload.speakingParts = payload.speakingParts.map((sp) => ({
+        ...sp,
+        questions: (sp.questions || []).map((q) => String(q || '').trim()).filter(Boolean),
+        cueCardBullets: (sp.cueCardBullets || []).map((b) => String(b || '').trim()).filter(Boolean)
+      }));
     }
 
     setSaving(true);
@@ -1377,8 +1391,13 @@ export default function TestEditorModal({
 
                       {form.skill === 'listening' && (
                         <div className="form-group">
-                          <label>Context / Form Notes (optional left pane)</label>
-                          <textarea className="form-control" rows={3} value={part.contextText || ''} onChange={(e) => updatePart(pIdx, { contextText: e.target.value })} />
+                          <label>Context / Form Notes (optional left pane — supports Bold, Italic, Lists &amp; Tables)</label>
+                          <RichTextEditor
+                            value={part.contextText || ''}
+                            minHeight={110}
+                            placeholder="Paste or type Listening notes/table here..."
+                            onChange={(html) => updatePart(pIdx, { contextText: html })}
+                          />
                         </div>
                       )}
 
@@ -1395,12 +1414,12 @@ export default function TestEditorModal({
                             </div>
                           </div>
                           <div className="form-group">
-                            <label>Passage Content (separate paragraphs with a blank line)</label>
-                            <textarea
-                              className="form-control"
-                              rows={6}
-                              value={Array.isArray(part.passageContent) ? part.passageContent.join('\n\n') : part.passageContent || ''}
-                              onChange={(e) => updatePart(pIdx, { passageContent: e.target.value })}
+                            <label>Passage Content (paste from Word/Docs to keep bold, italic &amp; paragraph gaps; Enter for new paragraph)</label>
+                            <RichTextEditor
+                              value={part.passageContent}
+                              minHeight={210}
+                              placeholder="Paste or type the Reading passage here..."
+                              onChange={(html) => updatePart(pIdx, { passageContent: html })}
                             />
                           </div>
                         </>
@@ -1449,7 +1468,13 @@ export default function TestEditorModal({
 
                               <div className="form-group">
                                 <label>Group Instructions</label>
-                                <input className="form-control" value={group.instructions || ''} onChange={(e) => updateGroup(pIdx, gIdx, { instructions: e.target.value })} />
+                                <RichTextEditor
+                                  compact
+                                  minHeight={56}
+                                  placeholder="e.g. Write ONE WORD ONLY for each answer..."
+                                  value={group.instructions || ''}
+                                  onChange={(html) => updateGroup(pIdx, gIdx, { instructions: html })}
+                                />
                               </div>
 
                               <div className="form-group">
@@ -1538,7 +1563,12 @@ export default function TestEditorModal({
                                     <div className="form-row">
                                       <div className="form-group">
                                         <label>{group.type === 'matching_headings' ? 'Paragraph to Match (e.g. Paragraph A)' : 'Question Prompt'}</label>
-                                        <input className="form-control" value={q.prompt || ''} onChange={(e) => updateQuestionInGroup(pIdx, gIdx, qIdx, { prompt: e.target.value })} />
+                                        <textarea
+                                          className="form-control"
+                                          rows={2}
+                                          value={q.prompt || ''}
+                                          onChange={(e) => updateQuestionInGroup(pIdx, gIdx, qIdx, { prompt: e.target.value })}
+                                        />
                                       </div>
                                       <div className="form-group">
                                         <label>Correct Answer *</label>
@@ -1631,14 +1661,14 @@ export default function TestEditorModal({
                         </div>
                       </div>
                       <div className="form-group">
-                        <label>Prompt Instructions</label>
-                        <textarea
-                          className="form-control"
-                          rows={4}
+                        <label>Prompt Instructions (supports Bold, Italic, Lists &amp; Enter for new lines)</label>
+                        <RichTextEditor
                           value={task.prompt || ''}
-                          onChange={(e) => {
+                          minHeight={140}
+                          placeholder="Paste or type the Writing Task prompt here..."
+                          onChange={(html) => {
                             const tasks = [...form.tasks];
-                            tasks[idx] = { ...tasks[idx], prompt: e.target.value };
+                            tasks[idx] = { ...tasks[idx], prompt: html };
                             setForm({ ...form, tasks });
                           }}
                         />
@@ -1799,7 +1829,7 @@ export default function TestEditorModal({
                             value={(sp.questions || []).join('\n')}
                             onChange={(e) => {
                               const speakingParts = [...form.speakingParts];
-                              speakingParts[idx] = { ...speakingParts[idx], questions: e.target.value.split('\n').filter(Boolean) };
+                              speakingParts[idx] = { ...speakingParts[idx], questions: e.target.value.split('\n') };
                               setForm({ ...form, speakingParts });
                             }}
                           />

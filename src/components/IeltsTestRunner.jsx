@@ -20,6 +20,7 @@ import ExamLockdownGuard, { MAX_VIOLATIONS } from './ExamLockdownGuard.jsx';
 import HighlightableText from './HighlightableText.jsx';
 import { submitTestAttempt } from '../api.js';
 import { resolveAudioPlaybackUrl, resolvePdfEmbedUrl, resolveImageUrl } from '../utils/media.js';
+import { toRenderableRichHtml } from '../utils/richText.js';
 import {
   getPartGroups,
   getPartQuestions,
@@ -554,9 +555,7 @@ export default function IeltsTestRunner({
               )}
               <HighlightableText
                 resetKey={currentPart.id}
-                paragraphs={Array.isArray(currentPart.passageContent)
-                  ? currentPart.passageContent
-                  : String(currentPart.passageContent || '').split('\n\n').filter(Boolean)}
+                content={currentPart.passageContent}
               />
             </div>
             <div
@@ -595,18 +594,16 @@ export default function IeltsTestRunner({
                   )}
                   {currentPart.contextText && (
                     <div
+                      className="rich-content"
                       style={{
                         background: 'rgba(15, 41, 66, 0.04)',
                         border: '1px solid #cbd5e1',
                         borderRadius: 8,
                         padding: 18,
-                        whiteSpace: 'pre-wrap',
-                        lineHeight: 1.8,
                         fontSize: '1.02em'
                       }}
-                    >
-                      {currentPart.contextText}
-                    </div>
+                      dangerouslySetInnerHTML={{ __html: toRenderableRichHtml(currentPart.contextText) }}
+                    />
                   )}
                 </div>
                 <div
@@ -666,7 +663,7 @@ export default function IeltsTestRunner({
                 <>
                   <HighlightableText
                     resetKey={currentPart.id}
-                    paragraphs={String(currentPart.prompt || '').split('\n\n').filter(Boolean)}
+                    content={currentPart.prompt}
                   />
                   {currentPart.imageUrl && (
                     <div style={{ marginTop: 18 }}>
@@ -990,9 +987,11 @@ function QuestionGroupsPane({
                 <span className="badge badge-neutral">{meta.shortLabel}</span>
               </div>
               {group.instructions && (
-                <p style={{ margin: '4px 0 0 0', fontSize: '0.9em', opacity: 0.85, lineHeight: 1.5 }}>
-                  {group.instructions}
-                </p>
+                <div
+                  className="rich-content"
+                  style={{ margin: '6px 0 0 0', fontSize: '0.92em', opacity: 0.9, lineHeight: 1.55 }}
+                  dangerouslySetInnerHTML={{ __html: toRenderableRichHtml(group.instructions) }}
+                />
               )}
             </div>
 
@@ -1228,7 +1227,7 @@ function QuestionCard({
       <div className="cd-q-header">
         <div style={{ display: 'flex', alignItems: 'flex-start', lineHeight: 1.5 }}>
           <span className="cd-q-num">{q.number}</span>
-          <span>{q.prompt}</span>
+          <span style={{ whiteSpace: 'pre-wrap' }}>{q.prompt}</span>
         </div>
         <button
           type="button"

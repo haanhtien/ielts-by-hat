@@ -16,6 +16,7 @@ import {
 import WritingAnnotator from './WritingAnnotator.jsx';
 import { fetchTestPaper } from '../api.js';
 import { resolveAudioPlaybackUrl, resolveImageUrl, resolvePdfEmbedUrl } from '../utils/media.js';
+import { toRenderableRichHtml } from '../utils/richText.js';
 import {
   exportSubmissionPdf,
   downloadQuestionPaper,
@@ -406,9 +407,11 @@ export default function SubmissionResultView({ submission, onBack }) {
                       </summary>
                       <div style={{ marginTop: 8 }}>
                         {promptObj.prompt && (
-                          <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5, lineHeight: 1.65, color: '#334155' }}>
-                            {promptObj.prompt}
-                          </div>
+                          <div
+                            className="rich-content"
+                            style={{ fontSize: 13.5, lineHeight: 1.65, color: '#334155' }}
+                            dangerouslySetInnerHTML={{ __html: toRenderableRichHtml(promptObj.prompt) }}
+                          />
                         )}
                         {promptObj.imageUrl && (
                           <img

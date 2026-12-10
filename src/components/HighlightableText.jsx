@@ -1,14 +1,21 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Highlighter, Eraser } from 'lucide-react';
+import { toRenderableRichHtml } from '../utils/richText.js';
 
 /**
  * Authentic CD-IELTS Highlighter component.
- * Allows selecting text within paragraphs and toggling yellow highlight marks.
+ * Renders rich formatted HTML (bold, italic, underline, lists, tables, spaced paragraphs)
+ * and lets students highlight selected text in yellow.
  */
-export default function HighlightableText({ paragraphs = [], resetKey }) {
+export default function HighlightableText({ content, paragraphs = [], resetKey }) {
   const containerRef = useRef(null);
   const [hlPopup, setHlPopup] = useState(null);
   const [highlightCount, setHighlightCount] = useState(0);
+
+  const htmlObj = useMemo(
+    () => ({ __html: toRenderableRichHtml(content !== undefined ? content : paragraphs) }),
+    [content, paragraphs]
+  );
 
   const handleMouseUp = () => {
     const sel = window.getSelection();
@@ -93,15 +100,11 @@ export default function HighlightableText({ paragraphs = [], resetKey }) {
       <div
         key={resetKey}
         ref={containerRef}
+        className="rich-content passage-serif"
         onMouseUp={handleMouseUp}
         onClick={handleClickContainer}
-      >
-        {paragraphs.map((p, idx) => (
-          <p key={idx} className="passage-para">
-            {p}
-          </p>
-        ))}
-      </div>
+        dangerouslySetInnerHTML={htmlObj}
+      />
 
       {hlPopup && (
         <button
