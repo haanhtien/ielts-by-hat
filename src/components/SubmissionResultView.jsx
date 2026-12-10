@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import WritingAnnotator from './WritingAnnotator.jsx';
 import { fetchTestPaper } from '../api.js';
-import { resolveAudioPlaybackUrl } from '../utils/media.js';
+import { resolveAudioPlaybackUrl, resolveImageUrl, resolvePdfEmbedUrl } from '../utils/media.js';
 import {
   exportSubmissionPdf,
   downloadQuestionPaper,
@@ -357,37 +357,87 @@ export default function SubmissionResultView({ submission, onBack }) {
       )}
 
       {/* Writing Essays Review */}
-      {submission.skill === 'writing' && (
-        <div className="card card-pad" style={{ marginBottom: 20 }}>
-          <h3 style={{ margin: '0 0 14px 0', color: 'var(--navy)' }}>
-            Submitted Essays & Teacher Suggestions
-          </h3>
-          {Object.entries(answers).map(([taskId, text], idx) => {
-            const sample = sampleReferences.find((s) => s.id === taskId);
-            const taskAnns = teacherGrade?.writingAnnotations?.[taskId] || [];
-            return (
-              <div key={taskId} style={{ marginBottom: 22, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
-                <WritingAnnotator
-                  title={sample?.title || `Writing Task ${idx + 1}`}
-                  essayText={String(text || '')}
-                  annotations={taskAnns}
-                  editable={false}
+      {submission.skill === 'writing' && (() => {
+        const promptList = resources.writingPrompts || [];
+        const isDirectPdfWriting = resources.displayMode === 'pdf_direct' && Boolean(resources.questionPdfUrl);
+        const orderedIds = [];
+        promptList.forEach((p) => {
+          if (p?.id && !orderedIds.includes(p.id)) orderedIds.push(p.id);
+        });
+        Object.keys(answers || {}).forEach((id) => {
+          if (!orderedIds.includes(id)) orderedIds.push(id);
+        });
+
+        return (
+          <div className="card card-pad" style={{ marginBottom: 20 }}>
+            <h3 style={{ margin: '0 0 14px 0', color: 'var(--navy)' }}>
+              Submitted Essays &amp; Teacher Suggestions
+            </h3>
+
+            {isDirectPdfWriting && (
+              <details style={{ marginBottom: 16 }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 700, color: 'var(--navy)', fontSize: 13.5 }}>
+                  View Writing Question PDF
+                </summary>
+                <iframe
+                  title="Writing Question PDF"
+                  src={resolvePdfEmbedUrl(resources.questionPdfUrl)}
+                  style={{ width: '100%', height: 400, border: '1px solid #cbd5e1', borderRadius: 8, marginTop: 8 }}
                 />
-                {sample?.sampleAnswer && (
-                  <details style={{ marginTop: 6 }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--navy)', fontSize: 13.5 }}>
-                      View Teacher Model Answer
-                    </summary>
-                    <div style={{ marginTop: 8, padding: 14, background: '#f0fdfa', borderRadius: 8, whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: 13.5 }}>
-                      {sample.sampleAnswer}
-                    </div>
-                  </details>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+              </details>
+            )}
+
+            {orderedIds.map((taskId, idx) => {
+              const promptObj = promptList.find((p) => p.id === taskId);
+              const sample = sampleReferences.find((s) => s.id === taskId);
+              const text = (answers || {})[taskId] ?? '';
+              const taskAnns = teacherGrade?.writingAnnotations?.[taskId] || [];
+              const taskTitle = promptObj?.title || sample?.title || `Writing Task ${idx + 1}`;
+              return (
+                <div key={taskId} style={{ marginBottom: 22, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
+                  {(promptObj?.prompt || promptObj?.imageUrl) && (
+                    <details open style={{ marginBottom: 12, background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: '10px 14px' }}>
+                      <summary style={{ cursor: 'pointer', fontWeight: 700, color: 'var(--navy)', fontSize: 13.5 }}>
+                        {taskTitle} — Question Prompt
+                      </summary>
+                      <div style={{ marginTop: 8 }}>
+                        {promptObj.prompt && (
+                          <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5, lineHeight: 1.65, color: '#334155' }}>
+                            {promptObj.prompt}
+                          </div>
+                        )}
+                        {promptObj.imageUrl && (
+                          <img
+                            src={resolveImageUrl(promptObj.imageUrl)}
+                            alt={`${taskTitle} diagram`}
+                            style={{ maxWidth: '100%', maxHeight: 280, marginTop: 10, borderRadius: 6, border: '1px solid #cbd5e1', display: 'block' }}
+                          />
+                        )}
+                      </div>
+                    </details>
+                  )}
+                  <WritingAnnotator
+                    title={taskTitle}
+                    essayText={String(text || '')}
+                    annotations={taskAnns}
+                    editable={false}
+                  />
+                  {sample?.sampleAnswer && (
+                    <details style={{ marginTop: 6 }}>
+                      <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--navy)', fontSize: 13.5 }}>
+                        View Teacher Model Answer
+                      </summary>
+                      <div style={{ marginTop: 8, padding: 14, background: '#f0fdfa', borderRadius: 8, whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: 13.5 }}>
+                        {sample.sampleAnswer}
+                      </div>
+                    </details>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* Speaking Recordings & Take Notes */}
       {submission.skill === 'speaking' && (

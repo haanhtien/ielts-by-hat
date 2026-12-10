@@ -537,7 +537,11 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
 
   // WRITING
   if (submission.skill === 'writing') {
+    const promptList = submission.resources?.writingPrompts || [];
     const orderedIds = [];
+    promptList.forEach((p) => {
+      if (p?.id && !orderedIds.includes(p.id)) orderedIds.push(p.id);
+    });
     (sampleReferences || []).forEach((s) => {
       if (s?.id && !orderedIds.includes(s.id)) orderedIds.push(s.id);
     });
@@ -546,17 +550,27 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
     });
     const entries = orderedIds.map((taskId) => [taskId, (answers || {})[taskId] ?? '']);
     entries.forEach(([taskId, text], idx) => {
+      const promptObj = promptList.find((p) => p.id === taskId);
       const sample = sampleReferences.find((s) => s.id === taskId);
-      const taskTitle = sample?.title || `Writing Task ${idx + 1}`;
+      const taskTitle = promptObj?.title || sample?.title || `Writing Task ${idx + 1}`;
       const essayStr = String(text || '');
       const wc = countWords(essayStr);
       const taskAnns = includeGrading ? teacherGrade?.writingAnnotations?.[taskId] || [] : [];
+      const promptBlockHtml =
+        promptObj?.prompt || promptObj?.imageUrl
+          ? `<div class="pdf-card pdf-no-break" style="background:#f8fafc;border-left:3.5px solid #0f2942;margin-bottom:10px;">
+               <div style="font-size:11px;font-weight:700;color:#0f2942;margin-bottom:4px;">Question Prompt:</div>
+               ${promptObj.prompt ? `<div style="font-size:11.5px;color:#334155;white-space:pre-wrap;line-height:1.6;">${nl2br(promptObj.prompt)}</div>` : ''}
+               ${promptObj.imageUrl ? `<div style="margin-top:8px;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(promptObj.imageUrl))}" style="max-width:100%;max-height:260px;border:1px solid #cbd5e1;border-radius:6px;" /></div>` : ''}
+             </div>`
+          : '';
 
       if (includeGrading && taskAnns.length > 0) {
         const { markedHtml, revisedText, notesListHtml } = renderMarkedEssayHtml(essayStr, taskAnns);
         bodyHtml += `
           <div class="pdf-section">
             <div class="pdf-section-title">${escapeHtml(taskTitle)} — Marked Essay (${wc} words)</div>
+            ${promptBlockHtml}
             <div style="font-size:10.5px;color:#475569;margin-bottom:6px;">
               Legend: <span class="pdf-del">Deleted text</span> &nbsp; <span class="pdf-ins">Teacher suggestion</span> &nbsp; Highlighted spans correspond to numbered comments below.
             </div>
@@ -588,6 +602,7 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
         bodyHtml += `
           <div class="pdf-section">
             <div class="pdf-section-title">${escapeHtml(taskTitle)} (${wc} words)</div>
+            ${promptBlockHtml}
             <div class="pdf-essay-box">${essayStr ? escapeHtml(essayStr) : '<em>(No essay submitted)</em>'}</div>
             ${
               includeGrading && sample?.sampleAnswer

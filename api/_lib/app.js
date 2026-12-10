@@ -138,7 +138,20 @@ function attachSubmissionResources(sub, db) {
     audioUrl: test?.audioUrl || existing.audioUrl || '',
     transcriptUrl: test?.transcriptUrl || existing.transcriptUrl || '',
     transcriptFileName: test?.transcriptFileName || existing.transcriptFileName || '',
-    transcriptText: test?.transcript || existing.transcriptText || ''
+    transcriptText: test?.transcript || existing.transcriptText || '',
+    writingPrompts:
+      test?.skill === 'writing'
+        ? (test.tasks || []).map((t) => ({
+            id: t.id,
+            taskNumber: t.taskNumber,
+            title: t.title,
+            prompt: t.prompt || '',
+            imageUrl: t.imageUrl || '',
+            minWords: t.minWords || (t.taskNumber === 2 ? 250 : 150),
+            suggestedMinutes: t.suggestedMinutes || (t.taskNumber === 2 ? 40 : 20),
+            sampleAnswer: t.sampleAnswer || ''
+          }))
+        : existing.writingPrompts || []
   };
   return { ...sub, resources };
 }

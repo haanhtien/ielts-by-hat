@@ -17,9 +17,14 @@ import {
   ArrowDown,
   NotebookPen,
   Users,
-  FileDown
+  FileDown,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  ZoomIn
 } from 'lucide-react';
 import { exportSubmissionPdf } from '../utils/exportPdf.js';
+import { resolveImageUrl, resolvePdfEmbedUrl } from '../utils/media.js';
 import {
   fetchTests,
   fetchSubmissions,
@@ -87,6 +92,8 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
   const [gradeAnnotations, setGradeAnnotations] = useState({});
   const [gradeFeedback, setGradeFeedback] = useState('');
   const [savingGrade, setSavingGrade] = useState(false);
+  const [showWritingPrompt, setShowWritingPrompt] = useState(true);
+  const [zoomedPromptImg, setZoomedPromptImg] = useState(null);
 
   // Group management state
   const [newGroupName, setNewGroupName] = useState('');
@@ -930,7 +937,7 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
         <div className="modal-backdrop">
           <div
             className="modal-box modal-xl"
-            style={gradingSub.skill === 'writing' ? { maxWidth: 1180 } : undefined}
+            style={gradingSub.skill === 'writing' ? { maxWidth: 1320, width: '96vw' } : undefined}
           >
             <div className="modal-header">
               <h2>Marking: {gradingSub.studentName} — {gradingSub.testTitle}</h2>
@@ -993,33 +1000,215 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                 </>
               )}
 
-              {/* Writing Interactive Annotator */}
-              {gradingSub.skill === 'writing' && (
-                <div style={{ marginBottom: 18 }}>
-                  {Object.entries(gradingSub.answers || {}).length === 0 ? (
-                    <p style={{ color: 'var(--text-muted)' }}>No essay responses submitted.</p>
-                  ) : (
-                    Object.entries(gradingSub.answers || {}).map(([tId, text], i) => {
-                      const refTitle = (gradingSub.sampleReferences || []).find((s) => s.id === tId)?.title || `Writing Task ${i + 1}`;
-                      return (
-                        <WritingAnnotator
-                          key={tId}
-                          title={refTitle}
-                          essayText={String(text || '')}
-                          annotations={gradeAnnotations[tId] || []}
-                          editable={true}
-                          onChange={(nextAnns) =>
-                            setGradeAnnotations((prev) => ({
-                              ...prev,
-                              [tId]: nextAnns
-                            }))
-                          }
+              {/* Writing Prompt + Interactive Annotator */}
+              {gradingSub.skill === 'writing' && (() => {
+                const matchedTest = tests.find((t) => t.id === gradingSub.testId);
+                const promptList =
+                  gradingSub.resources?.writingPrompts?.length > 0
+                    ? gradingSub.resources.writingPrompts
+                    : matchedTest?.tasks || [];
+                const pdfUrl =
+                  gradingSub.resources?.questionPdfUrl ||
+                  matchedTest?.directPdfUrl ||
+                  matchedTest?.sourcePdfUrl ||
+                  '';
+                const isDirectPdfWriting =
+                  (gradingSub.resources?.displayMode || matchedTest?.displayMode) === 'pdf_direct' && Boolean(pdfUrl);
+
+                const taskIds = [];
+                promptList.forEach((p) => {
+                  if (p?.id && !taskIds.includes(p.id)) taskIds.push(p.id);
+                });
+                Object.keys(gradingSub.answers || {}).forEach((id) => {
+                  if (!taskIds.includes(id)) taskIds.push(id);
+                });
+
+                const hasAnyPrompt =
+                  isDirectPdfWriting || promptList.some((p) => Boolean(p?.prompt || p?.imageUrl));
+
+                return (
+                  <div style={{ marginBottom: 18 }}>
+                    {hasAnyPrompt && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 8,
+                          marginBottom: 12,
+                          padding: '8px 12px',
+                          background: '#f1f5f9',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: 8
+                        }}
+                      >
+                        <strong style={{ fontSize: 13.5, color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <FileText size={15} /> Writing Question Prompt Reference
+                        </strong>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          {pdfUrl && (
+                            <a
+                              href={pdfUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-outline btn-sm"
+                              style={{ textDecoration: 'none' }}
+                            >
+                              <ExternalLink size={13} /> Open PDF
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => setShowWritingPrompt((v) => !v)}
+                          >
+                            {showWritingPrompt ? <EyeOff size={13} /> : <Eye size={13} />}
+                            {showWritingPrompt ? 'Hide Prompt' : 'Show Prompt'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {showWritingPrompt && isDirectPdfWriting && (
+                      <div style={{ marginBottom: 16 }}>
+                        <iframe
+                          title="Writing Question PDF"
+                          src={resolvePdfEmbedUrl(pdfUrl)}
+                          style={{
+                            width: '100%',
+                            height: 400,
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 8,
+                            background: '#fff'
+                          }}
                         />
-                      );
-                    })
-                  )}
-                </div>
-              )}
+                      </div>
+                    )}
+
+                    {taskIds.length === 0 ? (
+                      <p style={{ color: 'var(--text-muted)' }}>No essay responses submitted.</p>
+                    ) : (
+                      taskIds.map((tId, i) => {
+                        const promptObj = promptList.find((p) => p.id === tId);
+                        const refObj = (gradingSub.sampleReferences || []).find((s) => s.id === tId);
+                        const refTitle = promptObj?.title || refObj?.title || `Writing Task ${i + 1}`;
+                        const text = (gradingSub.answers || {})[tId] ?? '';
+                        const hasTaskPrompt = Boolean(promptObj?.prompt || promptObj?.imageUrl);
+
+                        return (
+                          <div key={tId} style={{ marginBottom: 20 }}>
+                            {showWritingPrompt && hasTaskPrompt && (
+                              <div
+                                style={{
+                                  background: '#f8fafc',
+                                  border: '1px solid #cbd5e1',
+                                  borderLeft: '4px solid var(--navy)',
+                                  borderRadius: '0 8px 8px 0',
+                                  padding: '12px 14px',
+                                  marginBottom: 10
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    flexWrap: 'wrap',
+                                    gap: 8,
+                                    marginBottom: 8
+                                  }}
+                                >
+                                  <strong style={{ color: 'var(--navy)', fontSize: 13.5 }}>
+                                    {refTitle} — Prompt
+                                  </strong>
+                                  {(promptObj?.minWords || promptObj?.suggestedMinutes) && (
+                                    <span className="badge badge-neutral">
+                                      Min {promptObj.minWords || 150} words • {promptObj.suggestedMinutes || 20} mins
+                                    </span>
+                                  )}
+                                </div>
+                                <div
+                                  style={{
+                                    display: promptObj?.imageUrl ? 'grid' : 'block',
+                                    gridTemplateColumns: promptObj?.imageUrl ? 'minmax(0, 1.35fr) minmax(220px, 1fr)' : undefined,
+                                    gap: 14,
+                                    alignItems: 'start'
+                                  }}
+                                >
+                                  {promptObj?.prompt && (
+                                    <div
+                                      style={{
+                                        whiteSpace: 'pre-wrap',
+                                        fontSize: 13.5,
+                                        lineHeight: 1.65,
+                                        color: '#1e293b',
+                                        maxHeight: 260,
+                                        overflowY: 'auto'
+                                      }}
+                                    >
+                                      {promptObj.prompt}
+                                    </div>
+                                  )}
+                                  {promptObj?.imageUrl && (
+                                    <div
+                                      style={{
+                                        position: 'relative',
+                                        border: '1px solid #cbd5e1',
+                                        borderRadius: 8,
+                                        overflow: 'hidden',
+                                        background: '#fff',
+                                        cursor: 'zoom-in'
+                                      }}
+                                      onClick={() => setZoomedPromptImg(resolveImageUrl(promptObj.imageUrl))}
+                                    >
+                                      <img
+                                        src={resolveImageUrl(promptObj.imageUrl)}
+                                        alt={`${refTitle} chart`}
+                                        style={{ width: '100%', maxHeight: 240, objectFit: 'contain', display: 'block' }}
+                                      />
+                                      <span
+                                        style={{
+                                          position: 'absolute',
+                                          right: 8,
+                                          bottom: 8,
+                                          background: 'rgba(15, 23, 42, 0.78)',
+                                          color: '#fff',
+                                          padding: '3px 7px',
+                                          borderRadius: 5,
+                                          fontSize: 11.5,
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 4
+                                        }}
+                                      >
+                                        <ZoomIn size={12} /> Zoom Chart
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            <WritingAnnotator
+                              title={refTitle}
+                              essayText={String(text || '')}
+                              annotations={gradeAnnotations[tId] || []}
+                              editable={true}
+                              onChange={(nextAnns) =>
+                                setGradeAnnotations((prev) => ({
+                                  ...prev,
+                                  [tId]: nextAnns
+                                }))
+                              }
+                            />
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Listening / Reading Auto Score */}
               {gradingSub.autoScore && (
@@ -1158,6 +1347,14 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                 </div>
               </form>
             </div>
+          </div>
+        </div>
+      )}
+      {/* ZOOMED WRITING PROMPT IMAGE LIGHTBOX */}
+      {zoomedPromptImg && (
+        <div className="modal-backdrop" style={{ zIndex: 1300 }} onClick={() => setZoomedPromptImg(null)}>
+          <div style={{ maxWidth: '92vw', maxHeight: '92vh', background: '#fff', padding: 14, borderRadius: 12 }}>
+            <img src={zoomedPromptImg} alt="Zoomed chart" style={{ maxWidth: '100%', maxHeight: '84vh', display: 'block' }} />
           </div>
         </div>
       )}
