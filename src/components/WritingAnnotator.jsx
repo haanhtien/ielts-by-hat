@@ -197,6 +197,7 @@ export default function WritingAnnotator({
   const [editSuggested, setEditSuggested] = useState('');
   const [editComment, setEditComment] = useState('');
   const [editCategory, setEditCategory] = useState('GRA');
+  const [quickDrafts, setQuickDrafts] = useState({});
 
   // Split unified annotations array into independent Suggestions + Comments layers
   const suggestions = useMemo(
@@ -774,6 +775,33 @@ export default function WritingAnnotator({
     setEditingId(null);
   };
 
+  const saveQuickComment = (card, overrideText) => {
+    const text = String(overrideText !== undefined ? overrideText : quickDrafts[card.id] || '').trim();
+    if (!text) return;
+    if (card.kind === 'suggestion') {
+      const nextSugs = suggestions.map((s) => (s.id === card.id ? { ...s, comment: text } : s));
+      commitChange(nextSugs, comments);
+    } else {
+      const nextComms = comments.map((c) => (c.id === card.id ? { ...c, comment: text } : c));
+      commitChange(suggestions, nextComms);
+    }
+    setQuickDrafts((prev) => {
+      const next = { ...prev };
+      delete next[card.id];
+      return next;
+    });
+  };
+
+  const updateCardCategory = (card, nextCat) => {
+    if (card.kind === 'suggestion') {
+      const nextSugs = suggestions.map((s) => (s.id === card.id ? { ...s, category: nextCat } : s));
+      commitChange(nextSugs, comments);
+    } else {
+      const nextComms = comments.map((c) => (c.id === card.id ? { ...c, category: nextCat } : c));
+      commitChange(suggestions, nextComms);
+    }
+  };
+
   const focusItem = (id) => {
     setActiveId(id);
     document.getElementById(`wa-card-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -983,6 +1011,7 @@ export default function WritingAnnotator({
                     data-sug-id={run.sug.id}
                     className={`wa-ins ${isAct ? 'wa-active-ring' : ''}`}
                     style={commStyle ? { boxShadow: `inset 0 0 0 999px ${commStyle.bg}66` } : undefined}
+                    title={run.sug.comment || undefined}
                     onClick={() => focusItem(run.sug.id)}
                   >
                     {run.sug.suggestedText}
@@ -1011,6 +1040,7 @@ export default function WritingAnnotator({
                   data-orig-end={run.end}
                   className={`${isDel ? 'wa-del' : ''} ${commStyle ? 'wa-hl-comment' : ''} ${isAct ? 'wa-active-ring' : ''}`}
                   style={inlineStyle}
+                  title={run.comment?.comment || run.sug?.comment || undefined}
                   onClick={() => {
                     if (run.comment) focusItem(run.comment.id);
                     else if (run.sug) focusItem(run.sug.id);
@@ -1104,7 +1134,31 @@ export default function WritingAnnotator({
                         >
                           {actionLabel}
                         </span>
-                        {!isSug && (
+                        {editable && !isEditingCard ? (
+                          <select
+                            aria-label="IELTS Criterion"
+                            value={card.category || (isSug ? 'GRA' : 'LR')}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              updateCardCategory(card, e.target.value);
+                            }}
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              color: styleObj.text,
+                              background: styleObj.bg,
+                              border: `1px solid ${styleObj.border}`,
+                              borderRadius: 999,
+                              padding: '1px 6px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {Object.values(CRITERIA_STYLES).map((c) => (
+                              <option key={c.id} value={c.id}>{c.short}</option>
+                            ))}
+                          </select>
+                        ) : (
                           <span style={{ fontSize: 11, fontWeight: 700, color: styleObj.text }}>
                             ({styleObj.short})
                           </span>
@@ -1158,7 +1212,7 @@ export default function WritingAnnotator({
                       )}
                     </div>
 
-                    {/* Edit or Display Comment */}
+                    {/* Edit or Display Comment + Always-Ready Quick Comment Box for Every Edit/Highlight */}
                     {isEditingCard ? (
                       <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 6 }}>
                         <select
@@ -1183,10 +1237,11 @@ export default function WritingAnnotator({
                         <textarea
                           className="form-control"
                           rows={2}
+                          autoFocus
                           style={{ padding: '5px 8px', fontSize: 12.5, marginBottom: 6 }}
                           value={editComment}
                           onChange={(e) => setEditComment(e.target.value)}
-                          placeholder="Add an explanation or note..."
+                          placeholder="Write your explanation or feedback..."
                         />
                         <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                           <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditingId(null)}>
@@ -1197,10 +1252,69 @@ export default function WritingAnnotator({
                           </button>
                         </div>
                       </div>
+                    ) : card.comment ? (
+                      <div
+                        style={{
+                          color: '#111827',
+                          whiteSpace: 'pre-wrap',
+                          lineHeight: 1.5,
+                          background: '#f8fafc',
+                          padding: '6px 8px',
+                          borderRadius: 6,
+                          border: '1px solid #e2e8f0',
+                          cursor: editable ? 'pointer' : 'default'
+                        }}
+                        title={editable ? 'Click to edit comment' : undefined}
+                        onClick={(e) => {
+                          if (!editable) return;
+                          e.stopPropagation();
+                          startEditCard(card);
+                        }}
+                      >
+                        {card.comment}
+                      </div>
                     ) : (
-                      card.comment && (
-                        <div style={{ color: '#111827', whiteSpace: 'pre-wrap', lineHeight: 1.5, background: '#f8fafc', padding: '6px 8px', borderRadius: 6 }}>
-                          {card.comment}
+                      editable && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ display: 'flex', gap: 5, marginTop: 6, alignItems: 'center' }}
+                        >
+                          <input
+                            type="text"
+                            className="form-control"
+                            style={{ padding: '4px 8px', fontSize: 12, flex: 1, background: '#f8fafc' }}
+                            placeholder={
+                              isSug
+                                ? `Add comment for this ${actionLabel.toLowerCase()}...`
+                                : 'Add comment for this highlight...'
+                            }
+                            value={quickDrafts[card.id] || ''}
+                            onChange={(e) =>
+                              setQuickDrafts((prev) => ({ ...prev, [card.id]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                saveQuickComment(card);
+                              }
+                            }}
+                            onBlur={() => {
+                              if ((quickDrafts[card.id] || '').trim()) {
+                                saveQuickComment(card);
+                              }
+                            }}
+                          />
+                          {(quickDrafts[card.id] || '').trim() && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              style={{ padding: '4px 8px', fontSize: 11.5 }}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => saveQuickComment(card)}
+                            >
+                              <Check size={12} />
+                            </button>
+                          )}
                         </div>
                       )
                     )}

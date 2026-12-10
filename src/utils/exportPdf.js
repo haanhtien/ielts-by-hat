@@ -316,11 +316,11 @@ function renderMarkedEssayHtml(essayText, annotations = []) {
           inner = `<span class="pdf-del">${inner}</span>`;
         }
         if (coveringComment) {
-          const st = CRITERIA_META[coveringComment.criterion] || CRITERIA_META.LR;
+          const st = CRITERIA_META[coveringComment.category || coveringComment.criterion] || CRITERIA_META.LR;
           inner = `<span style="background:${st.bg};border-bottom:2px solid ${st.border};padding:1px 1px;border-radius:2px;">${inner}</span>`;
         }
         if (endingComment) {
-          const st = CRITERIA_META[endingComment.criterion] || CRITERIA_META.LR;
+          const st = CRITERIA_META[endingComment.category || endingComment.criterion] || CRITERIA_META.LR;
           const num = commentIndexMap.get(endingComment.id) || '';
           inner += `<span class="pdf-sup" style="background:${st.border};">${num}</span>`;
         }
@@ -331,7 +331,7 @@ function renderMarkedEssayHtml(essayText, annotations = []) {
 
   const notesItems = [];
   comments.forEach((c, idx) => {
-    const st = CRITERIA_META[c.criterion] || CRITERIA_META.LR;
+    const st = CRITERIA_META[c.category || c.criterion] || CRITERIA_META.LR;
     const excerpt = safeText.slice(c.start, c.end);
     notesItems.push(`
       <div class="pdf-no-break" style="border-left:3.5px solid ${st.border};background:#f8fafc;padding:7px 10px;border-radius:0 6px 6px 0;margin-bottom:7px;">
@@ -345,15 +345,16 @@ function renderMarkedEssayHtml(essayText, annotations = []) {
 
   suggestions.forEach((s, idx) => {
     const orig = safeText.slice(s.start, s.end);
+    const st = CRITERIA_META[s.category || s.criterion] || CRITERIA_META.GRA;
     notesItems.push(`
       <div class="pdf-no-break" style="border-left:3.5px solid #16a34a;background:#f0fdf4;padding:7px 10px;border-radius:0 6px 6px 0;margin-bottom:7px;">
         <div style="font-size:11px;font-weight:700;color:#166534;margin-bottom:2px;">
-          Edit #${idx + 1}:
+          Edit #${idx + 1} (${escapeHtml(st.label)}):
           ${orig ? `<span class="pdf-del">${escapeHtml(orig)}</span>` : '<em>(Insert)</em>'}
           &rarr;
           ${s.suggestedText ? `<span class="pdf-ins">${escapeHtml(s.suggestedText)}</span>` : '<em>(Delete)</em>'}
         </div>
-        ${s.comment ? `<div style="font-size:11.5px;color:#334155;">${nl2br(s.comment)}</div>` : ''}
+        ${s.comment ? `<div style="font-size:11.5px;color:#334155;margin-top:3px;">${nl2br(s.comment)}</div>` : ''}
       </div>
     `);
   });
