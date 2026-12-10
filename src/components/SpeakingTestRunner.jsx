@@ -14,6 +14,7 @@ import {
   PlayCircle
 } from 'lucide-react';
 import ExamLockdownGuard, { MAX_VIOLATIONS } from './ExamLockdownGuard.jsx';
+import PdfHighlighterViewer from './PdfHighlighterViewer.jsx';
 import { submitTestAttempt, uploadFile } from '../api.js';
 import { resolvePdfEmbedUrl } from '../utils/media.js';
 
@@ -647,12 +648,8 @@ export default function SpeakingTestRunner({
 
       {isDirectPdf ? (
         <div className="cd-workspace">
-          <div className="cd-pane" style={{ width: '48%', padding: 0, display: 'flex', flexDirection: 'column' }}>
-            <iframe
-              title="IELTS Speaking PDF"
-              src={resolvePdfEmbedUrl(test.directPdfUrl)}
-              style={{ width: '100%', height: '100%', border: 'none', flex: 1 }}
-            />
+          <div className="cd-pane" style={{ width: '48%', padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <PdfHighlighterViewer url={test.directPdfUrl} title="IELTS Speaking PDF" />
           </div>
           <div className="cd-pane" style={{ flex: 1, background: '#f4f6f9', padding: 0 }}>
             {rightWorkspace}

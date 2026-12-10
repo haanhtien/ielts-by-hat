@@ -747,6 +747,34 @@ async function fetchGoogleDriveRange(fileId, rangeHeader) {
   return { upstream };
 }
 
+app.head('/api/media/gdrive/:fileId', async (req, res) => {
+  try {
+    const fileId = String(req.params.fileId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
+      return res.status(400).end();
+    }
+    const { upstream, errorStatus } = await fetchGoogleDriveRange(fileId, 'bytes=0-0');
+    if (errorStatus) return res.status(errorStatus).end();
+    if (!upstream.ok && upstream.status !== 206) return res.status(upstream.status === 404 ? 404 : 502).end();
+
+    const contentType = upstream.headers.get('content-type') || '';
+    if (contentType.toLowerCase().includes('text/html')) return res.status(403).end();
+
+    const contentRange = upstream.headers.get('content-range') || '';
+    const totalMatch = contentRange.match(/\/(\d+)$/);
+    const totalLength = totalMatch ? totalMatch[1] : upstream.headers.get('content-length');
+
+    const fallbackType = req.query.type === 'pdf' ? 'application/pdf' : 'audio/mpeg';
+    res.setHeader('Content-Type', !contentType || contentType.includes('octet-stream') ? fallbackType : contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+    if (totalLength) res.setHeader('Content-Length', totalLength);
+    return res.status(200).end();
+  } catch {
+    return res.status(502).end();
+  }
+});
+
 app.get('/api/media/gdrive/:fileId', async (req, res) => {
   try {
     const fileId = String(req.params.fileId || '').trim();
@@ -822,9 +850,11 @@ app.get('/api/media/gdrive/:fileId', async (req, res) => {
 
     const buffer = Buffer.from(await upstream.arrayBuffer());
     const contentRange = upstream.headers.get('content-range');
+    const fallbackType = req.query.type === 'pdf' ? 'application/pdf' : 'audio/mpeg';
 
-    res.setHeader('Content-Type', contentType.includes('octet-stream') ? 'audio/mpeg' : contentType);
+    res.setHeader('Content-Type', contentType.includes('octet-stream') ? fallbackType : contentType);
     res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.setHeader('Content-Length', buffer.length);
 

@@ -38,7 +38,7 @@ export function resolveAudioPlaybackUrl(url) {
 }
 
 /**
- * Convert a Google Drive PDF link to Google's official embeddable preview URL.
+ * Convert a Google Drive PDF link to Google's official embeddable preview URL (fallback iframe).
  */
 export function resolvePdfEmbedUrl(url) {
   const id = extractGoogleDriveId(url);
@@ -46,6 +46,16 @@ export function resolvePdfEmbedUrl(url) {
   const clean = String(url || '').trim();
   if (!clean) return '';
   return clean.includes('#') ? clean : `${clean}#toolbar=1&navpanes=0`;
+}
+
+/**
+ * Convert a Google Drive PDF link to our same-origin HTTP Range streaming proxy
+ * so pdf.js can render selectable text + interactive highlights on Google Drive PDFs too!
+ */
+export function resolvePdfStreamUrl(url) {
+  const id = extractGoogleDriveId(url);
+  if (id) return `/api/media/gdrive/${id}?type=pdf`;
+  return String(url || '').trim();
 }
 
 /**

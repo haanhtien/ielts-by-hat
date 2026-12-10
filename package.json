@@ -17,6 +17,7 @@
     "html2pdf.js": "^0.14.0",
     "lucide-react": "^0.511.0",
     "multer": "^1.4.5-lts.2",
+    "pdfjs-dist": "^4.10.38",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "unpdf": "^3.0.0"

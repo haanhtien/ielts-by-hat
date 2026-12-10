@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import ExamLockdownGuard, { MAX_VIOLATIONS } from './ExamLockdownGuard.jsx';
 import HighlightableText from './HighlightableText.jsx';
+import PdfHighlighterViewer from './PdfHighlighterViewer.jsx';
 import { submitTestAttempt } from '../api.js';
 import { resolveAudioPlaybackUrl, resolvePdfEmbedUrl, resolveImageUrl } from '../utils/media.js';
 import { toRenderableRichHtml } from '../utils/richText.js';
@@ -468,12 +469,8 @@ export default function IeltsTestRunner({
         {/* DIRECT PDF MODE FOR LISTENING & READING */}
         {isDirectPdf && (isReading || isListening) && (
           <>
-            <div className="cd-pane" style={{ width: `${Math.max(splitPercent, 45)}%`, padding: 0, display: 'flex', flexDirection: 'column' }}>
-              <iframe
-                title="IELTS Question PDF"
-                src={resolvePdfEmbedUrl(test.directPdfUrl)}
-                style={{ width: '100%', height: '100%', border: 'none', flex: 1 }}
-              />
+            <div className="cd-pane" style={{ width: `${Math.max(splitPercent, 45)}%`, padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <PdfHighlighterViewer url={test.directPdfUrl} title="IELTS Question PDF" />
             </div>
             <div
               className="cd-resizer"
@@ -649,16 +646,12 @@ export default function IeltsTestRunner({
               className="cd-pane"
               style={
                 isDirectPdf
-                  ? { width: `${splitPercent}%`, padding: 0, display: 'flex', flexDirection: 'column' }
+                  ? { width: `${splitPercent}%`, padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }
                   : { width: `${splitPercent}%` }
               }
             >
               {isDirectPdf ? (
-                <iframe
-                  title="IELTS Writing PDF"
-                  src={resolvePdfEmbedUrl(test.directPdfUrl)}
-                  style={{ width: '100%', height: '100%', border: 'none', flex: 1 }}
-                />
+                <PdfHighlighterViewer url={test.directPdfUrl} title="IELTS Writing PDF" />
               ) : (
                 <>
                   <HighlightableText
