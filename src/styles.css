@@ -1003,6 +1003,126 @@ button {
   cursor: pointer;
 }
 
+.ielts-hl.has-note {
+  border-bottom: 2px solid #ca8a04;
+}
+
+/* Official CD-IELTS Context Menu (Highlight / Notes / Clear / Clear all) */
+.cd-context-menu {
+  position: fixed;
+  z-index: 220;
+  min-width: 152px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cd-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cd-ctx-item:hover {
+  background: #fef9c3;
+  color: #0f2942;
+}
+
+.cd-ctx-item.danger:hover {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+/* Authentic CD-IELTS Yellow Sticky Note */
+.cd-sticky-note {
+  position: fixed;
+  right: 22px;
+  bottom: 72px;
+  z-index: 210;
+  width: 280px;
+  background: #fef9c3;
+  color: #1e293b;
+  border: 1.5px solid #eab308;
+  border-radius: 10px;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.25);
+  overflow: hidden;
+}
+
+.cd-sticky-note-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  background: #fde047;
+  color: #713f12;
+}
+
+.cd-sticky-close {
+  border: none;
+  background: transparent;
+  color: #713f12;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cd-sticky-quote {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-style: italic;
+  color: #713f12;
+  border-bottom: 1px dashed #eab308;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.cd-sticky-textarea {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #0f172a;
+  resize: vertical;
+  outline: none;
+}
+
+.cd-note-pin {
+  position: absolute;
+  z-index: 5;
+  transform: translate(-4px, -4px);
+  width: 19px;
+  height: 19px;
+  border-radius: 4px;
+  border: 1px solid #ca8a04;
+  background: #fde047;
+  color: #713f12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
+}
+
 .hl-floating-btn {
   position: fixed;
   z-index: 120;

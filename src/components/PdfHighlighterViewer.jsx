@@ -1,29 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Highlighter,
-  Square,
+  StickyNote,
+  Trash2,
   Eraser,
-  Undo2,
   ZoomIn,
   ZoomOut,
   Loader2,
-  AlertTriangle
+  AlertTriangle,
+  X,
+  Square
 } from 'lucide-react';
 import { isGoogleDriveUrl, resolvePdfEmbedUrl, resolvePdfStreamUrl } from '../utils/media.js';
 
-const HL_COLORS = [
-  { id: 'yellow', label: 'Yellow', bg: 'rgba(254, 240, 138, 0.72)', border: '#ca8a04' },
-  { id: 'green', label: 'Green', bg: 'rgba(187, 247, 208, 0.72)', border: '#16a34a' },
-  { id: 'pink', label: 'Pink', bg: 'rgba(254, 205, 211, 0.72)', border: '#e11d48' },
-  { id: 'blue', label: 'Blue', bg: 'rgba(191, 219, 254, 0.72)', border: '#2563eb' }
-];
+const IELTS_YELLOW = 'rgba(254, 240, 138, 0.78)';
 
 function makeId() {
-  return `phl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  return `cdhl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 /**
- * Merge fragmented client rects on the same visual line so highlights look crisp and continuous.
+ * Merge fragmented client rects on the same visual line into crisp IELTS highlight bars.
  */
 function normalizePageRects(clientRects, pageRect) {
   if (!pageRect || pageRect.width <= 0 || pageRect.height <= 0) return [];
@@ -34,7 +31,7 @@ function normalizePageRects(clientRects, pageRect) {
     const top = Math.max(0, ((r.top - pageRect.top) / pageRect.height) * 100);
     const right = Math.min(100, ((r.right - pageRect.left) / pageRect.width) * 100);
     const bottom = Math.min(100, ((r.bottom - pageRect.top) / pageRect.height) * 100);
-    if (right - left < 0.2 || bottom - top < 0.2) continue;
+    if (right - left < 0.15 || bottom - top < 0.15) continue;
     raw.push({ x: left, y: top, w: right - left, h: bottom - top });
   }
   if (raw.length <= 1) return raw;
@@ -68,11 +65,12 @@ function PdfPageView({
   pdfjsLib,
   pageNumber,
   targetWidth,
-  toolMode,
-  activeColor,
+  scanBoxMode,
   highlights,
-  onAddHighlight,
-  onRemoveHighlight
+  onOpenMenuForSelection,
+  onOpenMenuForHighlight,
+  onOpenNote,
+  onAddScanBox
 }) {
   const pageBoxRef = useRef(null);
   const canvasRef = useRef(null);
@@ -81,7 +79,7 @@ function PdfPageView({
   const textLayerTaskRef = useRef(null);
 
   const [dims, setDims] = useState({ width: targetWidth, height: Math.round(targetWidth * 1.414) });
-  const [dragBox, setDragBox] = useState(null); // { startX, startY, curX, curY } in %
+  const [dragBox, setDragBox] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,7 +120,6 @@ function PdfPageView({
         await renderTask.promise;
         if (cancelled) return;
 
-        // Render aligned selectable TextLayer
         const textDiv = textLayerRef.current;
         if (textDiv) {
           textDiv.innerHTML = '';
@@ -170,56 +167,98 @@ function PdfPageView({
     };
   }, [pdfDoc, pdfjsLib, pageNumber, targetWidth]);
 
-  // Text-selection highlight on mouseup
-  const handleMouseUpText = () => {
-    if (toolMode !== 'text') return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.toString().trim()) return;
+  const findHighlightAtPoint = (clientX, clientY) => {
     const pageEl = pageBoxRef.current;
-    if (!pageEl || sel.rangeCount === 0) return;
-
-    const range = sel.getRangeAt(0);
-    if (!pageEl.contains(range.commonAncestorContainer)) return;
-
+    if (!pageEl || highlights.length === 0) return null;
     const pageRect = pageEl.getBoundingClientRect();
-    const rects = normalizePageRects(Array.from(range.getClientRects()), pageRect);
-    if (rects.length > 0) {
-      onAddHighlight({
-        id: makeId(),
-        pageNumber,
-        color: activeColor,
-        rects
-      });
-    }
-    sel.removeAllRanges();
-  };
+    const xPct = ((clientX - pageRect.left) / pageRect.width) * 100;
+    const yPct = ((clientY - pageRect.top) / pageRect.height) * 100;
 
-  // Click existing highlight to erase (when NOT dragging a text selection)
-  const handlePageClick = (e) => {
-    if (toolMode === 'box') return;
-    const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && sel.toString().trim()) return;
-    const pageEl = pageBoxRef.current;
-    if (!pageEl || highlights.length === 0) return;
-
-    const pageRect = pageEl.getBoundingClientRect();
-    const xPct = ((e.clientX - pageRect.left) / pageRect.width) * 100;
-    const yPct = ((e.clientY - pageRect.top) / pageRect.height) * 100;
-
-    // Check top-most highlight first
     for (let i = highlights.length - 1; i >= 0; i--) {
       const hl = highlights[i];
-      const hit = hl.rects.some(
-        (r) => xPct >= r.x && xPct <= r.x + r.w && yPct >= r.y && yPct <= r.y + r.h
-      );
-      if (hit) {
-        onRemoveHighlight(hl.id);
-        return;
+      if (hl.rects.some((r) => xPct >= r.x && xPct <= r.x + r.w && yPct >= r.y && yPct <= r.y + r.h)) {
+        return hl;
       }
+    }
+    return null;
+  };
+
+  const getCurrentSelectionOnPage = () => {
+    const sel = window.getSelection();
+    const pageEl = pageBoxRef.current;
+    if (!sel || sel.isCollapsed || !sel.toString().trim() || !pageEl || sel.rangeCount === 0) {
+      return null;
+    }
+    const range = sel.getRangeAt(0);
+    if (!pageEl.contains(range.commonAncestorContainer)) return null;
+    const pageRect = pageEl.getBoundingClientRect();
+    const rects = normalizePageRects(Array.from(range.getClientRects()), pageRect);
+    if (rects.length === 0) return null;
+    return {
+      text: sel.toString().trim(),
+      rects,
+      rangeRect: range.getBoundingClientRect()
+    };
+  };
+
+  // Authentic CD-IELTS Right-Click Context Menu
+  const handleContextMenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const selData = getCurrentSelectionOnPage();
+    if (selData) {
+      onOpenMenuForSelection({
+        x: e.clientX,
+        y: e.clientY,
+        pageNumber,
+        text: selData.text,
+        rects: selData.rects
+      });
+      return;
+    }
+
+    const hitHl = findHighlightAtPoint(e.clientX, e.clientY);
+    if (hitHl) {
+      onOpenMenuForHighlight({
+        x: e.clientX,
+        y: e.clientY,
+        highlight: hitHl
+      });
     }
   };
 
-  // Box / Area highlight mode (works on scanned PDFs, charts, maps & tables!)
+  // Also show the clean compact CD-IELTS menu right above selected text on mouseup (great for trackpads!)
+  const handleMouseUpText = () => {
+    if (scanBoxMode) return;
+    const selData = getCurrentSelectionOnPage();
+    if (!selData) return;
+    onOpenMenuForSelection({
+      x: Math.max(16, selData.rangeRect.left + selData.rangeRect.width / 2 - 80),
+      y: Math.max(54, selData.rangeRect.top - 44),
+      pageNumber,
+      text: selData.text,
+      rects: selData.rects
+    });
+  };
+
+  // Clicking an existing highlight opens the CD-IELTS Clear / Note menu (if not dragging text)
+  const handlePageClick = (e) => {
+    if (scanBoxMode) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+
+    const hitHl = findHighlightAtPoint(e.clientX, e.clientY);
+    if (hitHl) {
+      onOpenMenuForHighlight({
+        x: e.clientX,
+        y: e.clientY,
+        highlight: hitHl
+      });
+    }
+  };
+
+  // Optional Area Highlight drag (ONLY when student toggles Scanned PDF mode)
   const getRelPct = (e) => {
     const pageRect = pageBoxRef.current.getBoundingClientRect();
     return {
@@ -229,7 +268,7 @@ function PdfPageView({
   };
 
   const handleBoxMouseDown = (e) => {
-    if (toolMode !== 'box' || e.button !== 0) return;
+    if (!scanBoxMode || e.button !== 0) return;
     e.preventDefault();
     const pt = getRelPct(e);
     setDragBox({ startX: pt.x, startY: pt.y, curX: pt.x, curY: pt.y });
@@ -248,49 +287,29 @@ function PdfPageView({
     const w = Math.abs(dragBox.curX - dragBox.startX);
     const h = Math.abs(dragBox.curY - dragBox.startY);
     setDragBox(null);
-
     if (w >= 0.8 && h >= 0.4) {
-      onAddHighlight({
-        id: makeId(),
-        pageNumber,
-        color: activeColor,
-        rects: [{ x, y, w, h }]
-      });
-    } else if (highlights.length > 0) {
-      // Tiny click in box mode -> check if clicking an existing highlight to erase it
-      for (let i = highlights.length - 1; i >= 0; i--) {
-        const hl = highlights[i];
-        const hit = hl.rects.some(
-          (r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
-        );
-        if (hit) {
-          onRemoveHighlight(hl.id);
-          return;
-        }
-      }
+      onAddScanBox({ pageNumber, rects: [{ x, y, w, h }] });
     }
   };
-
-  const colorObj = HL_COLORS.find((c) => c.id === activeColor) || HL_COLORS[0];
 
   return (
     <div
       ref={pageBoxRef}
-      className={`pdf-hl-page ${toolMode === 'box' ? 'mode-box' : 'mode-text'}`}
+      className={`pdf-hl-page ${scanBoxMode ? 'mode-box' : 'mode-text'}`}
       style={{ width: dims.width, height: dims.height }}
-      onMouseUp={toolMode === 'box' ? handleBoxMouseUp : handleMouseUpText}
-      onMouseDown={toolMode === 'box' ? handleBoxMouseDown : undefined}
-      onMouseMove={toolMode === 'box' ? handleBoxMouseMove : undefined}
-      onMouseLeave={toolMode === 'box' ? handleBoxMouseUp : undefined}
+      onContextMenu={handleContextMenu}
+      onMouseUp={scanBoxMode ? handleBoxMouseUp : handleMouseUpText}
+      onMouseDown={scanBoxMode ? handleBoxMouseDown : undefined}
+      onMouseMove={scanBoxMode ? handleBoxMouseMove : undefined}
+      onMouseLeave={scanBoxMode ? handleBoxMouseUp : undefined}
       onClick={handlePageClick}
     >
       <canvas ref={canvasRef} className="pdf-hl-canvas" />
 
-      {/* Highlight Layer (mix-blend-mode: multiply keeps underlying PDF text crisp!) */}
+      {/* Official CD-IELTS Yellow Highlight Overlay */}
       <div className="pdf-hl-overlay">
-        {highlights.map((hl) => {
-          const cObj = HL_COLORS.find((c) => c.id === hl.color) || HL_COLORS[0];
-          return hl.rects.map((r, rIdx) => (
+        {highlights.map((hl) =>
+          hl.rects.map((r, rIdx) => (
             <div
               key={`${hl.id}-${rIdx}`}
               className="pdf-hl-mark"
@@ -299,11 +318,11 @@ function PdfPageView({
                 top: `${r.y}%`,
                 width: `${r.w}%`,
                 height: `${r.h}%`,
-                background: cObj.bg
+                background: IELTS_YELLOW
               }}
             />
-          ));
-        })}
+          ))
+        )}
 
         {dragBox && (
           <div
@@ -313,18 +332,43 @@ function PdfPageView({
               top: `${Math.min(dragBox.startY, dragBox.curY)}%`,
               width: `${Math.abs(dragBox.curX - dragBox.startX)}%`,
               height: `${Math.abs(dragBox.curY - dragBox.startY)}%`,
-              background: colorObj.bg,
-              border: `1.5px dashed ${colorObj.border}`
+              background: IELTS_YELLOW,
+              border: '1.5px dashed #ca8a04'
             }}
           />
         )}
       </div>
 
-      {/* Selectable Text Layer (enabled in text highlight mode) */}
+      {/* Note pins attached to highlights with notes */}
+      {highlights
+        .filter((hl) => hl.note && hl.rects[0])
+        .map((hl) => {
+          const anchor = hl.rects[0];
+          return (
+            <button
+              key={`pin-${hl.id}`}
+              type="button"
+              className="cd-note-pin"
+              title={`Note: ${hl.note}`}
+              style={{
+                left: `${Math.min(96, anchor.x + anchor.w)}%`,
+                top: `${Math.max(0, anchor.y - 0.6)}%`
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenNote(hl.id);
+              }}
+            >
+              <StickyNote size={11} />
+            </button>
+          );
+        })}
+
+      {/* Selectable Text Layer */}
       <div
         ref={textLayerRef}
         className="textLayer pdf-hl-textlayer"
-        style={{ pointerEvents: toolMode === 'text' ? 'auto' : 'none' }}
+        style={{ pointerEvents: scanBoxMode ? 'none' : 'auto' }}
       />
 
       <div className="pdf-hl-page-badge">Page {pageNumber}</div>
@@ -333,20 +377,25 @@ function PdfPageView({
 }
 
 /**
- * Interactive PDF Viewer with built-in Text & Area Highlighter for Direct PDF IELTS exams.
- * Supports Supabase PDFs, local PDFs, and Google Drive PDFs (via Range streaming proxy),
- * with automatic <iframe> fallback if a PDF source blocks binary fetching.
+ * Authentic Official CD-IELTS PDF Viewer:
+ *  - Select text + Right-click (or use the inline CD-IELTS menu) -> Highlight / Notes
+ *  - Right-click or click any yellow highlight -> Clear / View Note / Clear all
+ *  - Optional Scanned-PDF area highlight toggle for image-only PDFs
  */
 export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF' }) {
   const scrollWrapRef = useRef(null);
   const [pdfState, setPdfState] = useState({ loading: true, error: '', doc: null, lib: null, numPages: 0 });
   const [zoom, setZoom] = useState(1);
   const [containerWidth, setContainerWidth] = useState(620);
-  const [toolMode, setToolMode] = useState('text'); // 'text' | 'box'
-  const [activeColor, setActiveColor] = useState('yellow');
+  const [scanBoxMode, setScanBoxMode] = useState(false);
   const [highlights, setHighlights] = useState([]);
 
-  // Track container width smoothly when user drags the CD-IELTS split-screen resizer
+  // Authentic CD-IELTS context menu state
+  // { kind: 'selection', x, y, pageNumber, text, rects } | { kind: 'highlight', x, y, highlight }
+  const [ctxMenu, setCtxMenu] = useState(null);
+  // Active CD-IELTS sticky note popover: { hlId }
+  const [activeNoteId, setActiveNoteId] = useState(null);
+
   useEffect(() => {
     const el = scrollWrapRef.current;
     if (!el) return;
@@ -364,12 +413,30 @@ export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF'
     return () => window.removeEventListener('resize', updateWidth);
   }, []);
 
-  // Reset highlights when switching tests/PDFs
   useEffect(() => {
     setHighlights([]);
+    setCtxMenu(null);
+    setActiveNoteId(null);
   }, [url]);
 
-  // Lazy-load pdfjs-dist & open PDF document
+  // Dismiss CD-IELTS context menu on outside mousedown or Escape
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const onDown = (e) => {
+      if (e.target?.closest?.('.cd-context-menu')) return;
+      setCtxMenu(null);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setCtxMenu(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [ctxMenu]);
+
   useEffect(() => {
     if (!url) return;
     let cancelled = false;
@@ -389,7 +456,6 @@ export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF'
         const streamUrl = resolvePdfStreamUrl(url);
         const docParams = { url: streamUrl, withCredentials: false };
 
-        // For Google Drive proxy PDFs, fetch exact total byte length via HEAD so pdf.js streams in 1 MB Range chunks!
         if (isGoogleDriveUrl(url)) {
           const headRes = await fetch(streamUrl, { method: 'HEAD' });
           if (!headRes.ok) {
@@ -429,21 +495,43 @@ export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF'
     };
   }, [url]);
 
-  const addHighlight = (hl) => {
-    setHighlights((prev) => [...prev, hl]);
+  const clampMenuPos = (x, y) => ({
+    left: Math.max(12, Math.min(window.innerWidth - 190, x)),
+    top: Math.max(54, Math.min(window.innerHeight - 140, y))
+  });
+
+  const handleApplyHighlight = (openNoteAfter = false) => {
+    if (!ctxMenu || ctxMenu.kind !== 'selection') return;
+    const newHl = {
+      id: makeId(),
+      pageNumber: ctxMenu.pageNumber,
+      text: ctxMenu.text || '',
+      rects: ctxMenu.rects,
+      note: ''
+    };
+    setHighlights((prev) => [...prev, newHl]);
+    setCtxMenu(null);
+    window.getSelection()?.removeAllRanges();
+    if (openNoteAfter) {
+      setActiveNoteId(newHl.id);
+    }
   };
 
-  const removeHighlight = (id) => {
+  const handleClearOne = (id) => {
     setHighlights((prev) => prev.filter((h) => h.id !== id));
+    if (activeNoteId === id) setActiveNoteId(null);
+    setCtxMenu(null);
   };
 
-  const undoHighlight = () => {
-    setHighlights((prev) => prev.slice(0, -1));
+  const handleClearAll = () => {
+    setHighlights([]);
+    setActiveNoteId(null);
+    setCtxMenu(null);
   };
 
+  const activeNoteObj = highlights.find((h) => h.id === activeNoteId) || null;
   const pageWidth = Math.round(containerWidth * zoom);
 
-  // Graceful fallback to native iframe if PDF cannot be fetched directly
   if (pdfState.error) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%' }}>
@@ -473,74 +561,34 @@ export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF'
 
   return (
     <div className="pdf-hl-shell">
-      {/* Compact Highlighter & Zoom Toolbar */}
+      {/* Minimal Official CD-IELTS Top Bar */}
       <div className="pdf-hl-toolbar">
-        <div className="pdf-hl-toolgroup">
-          <button
-            type="button"
-            className={`pdf-hl-btn ${toolMode === 'text' ? 'active' : ''}`}
-            title="Select text on PDF to highlight (click any highlight to remove)"
-            onClick={() => setToolMode('text')}
-          >
-            <Highlighter size={14} /> Text Highlight
-          </button>
-          <button
-            type="button"
-            className={`pdf-hl-btn ${toolMode === 'box' ? 'active' : ''}`}
-            title="Drag a highlight box anywhere (works on scanned PDFs, charts & maps)"
-            onClick={() => setToolMode('box')}
-          >
-            <Square size={13} /> Area Highlight
-          </button>
-        </div>
+        <span style={{ fontSize: 12, color: '#475569', fontWeight: 500 }}>
+          CD-IELTS Tip: Select text and <strong>right-click</strong> to <strong>Highlight</strong> or add <strong>Notes</strong>.
+        </span>
 
-        {/* Highlight Color Swatches */}
-        <div className="pdf-hl-toolgroup" style={{ gap: 5 }}>
-          {HL_COLORS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              title={`Highlight ${c.label}`}
-              aria-label={`Highlight ${c.label}`}
-              onClick={() => setActiveColor(c.id)}
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: '50%',
-                border: `2px solid ${activeColor === c.id ? c.border : '#cbd5e1'}`,
-                background: c.bg.replace('0.72', '1'),
-                padding: 0,
-                cursor: 'pointer',
-                boxShadow: activeColor === c.id ? `0 0 0 1.5px ${c.border}` : 'none'
-              }}
-            />
-          ))}
-        </div>
-
-        {/* Undo / Clear Highlights */}
-        {highlights.length > 0 && (
-          <div className="pdf-hl-toolgroup">
+        <div className="pdf-hl-toolgroup" style={{ marginLeft: 'auto', gap: 6 }}>
+          {highlights.length > 0 && (
             <button
               type="button"
               className="pdf-hl-btn"
-              title="Undo last highlight"
-              onClick={undoHighlight}
+              title="Clear all highlights and notes"
+              onClick={handleClearAll}
             >
-              <Undo2 size={13} />
+              <Eraser size={13} /> Clear all ({highlights.length})
             </button>
-            <button
-              type="button"
-              className="pdf-hl-btn"
-              title="Clear all highlights"
-              onClick={() => setHighlights([])}
-            >
-              <Eraser size={13} /> Clear ({highlights.length})
-            </button>
-          </div>
-        )}
-
-        {/* Zoom Controls */}
-        <div className="pdf-hl-toolgroup" style={{ marginLeft: 'auto' }}>
+          )}
+          <button
+            type="button"
+            className={`pdf-hl-btn ${scanBoxMode ? 'active' : ''}`}
+            title="Use this only if the PDF is a scanned image without selectable text"
+            onClick={() => {
+              setScanBoxMode((v) => !v);
+              setCtxMenu(null);
+            }}
+          >
+            <Square size={12} /> {scanBoxMode ? 'Scanned Mode: ON' : 'Scanned PDF'}
+          </button>
           <button
             type="button"
             className="pdf-hl-btn"
@@ -549,7 +597,7 @@ export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF'
           >
             <ZoomOut size={14} />
           </button>
-          <span style={{ fontSize: 12, fontWeight: 700, minWidth: 42, textAlign: 'center', color: '#334155' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, minWidth: 40, textAlign: 'center', color: '#334155' }}>
             {Math.round(zoom * 100)}%
           </span>
           <button
@@ -563,14 +611,7 @@ export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF'
         </div>
       </div>
 
-      {/* Tip strip */}
-      <div className="pdf-hl-tip">
-        {toolMode === 'text'
-          ? 'Drag across text to highlight immediately • Click any highlight to remove • Use Area Highlight for scanned PDFs/charts.'
-          : 'Drag a rectangle anywhere on the page to highlight (great for scanned PDFs & diagrams) • Click a highlight to remove.'}
-      </div>
-
-      {/* Scrollable PDF Pages Area */}
+      {/* Scrollable PDF Pages */}
       <div ref={scrollWrapRef} className="pdf-hl-scroll">
         {pdfState.loading ? (
           <div style={{ padding: 40, textAlign: 'center', color: '#475569', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
@@ -585,15 +626,129 @@ export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF'
               pdfjsLib={pdfState.lib}
               pageNumber={idx + 1}
               targetWidth={pageWidth}
-              toolMode={toolMode}
-              activeColor={activeColor}
+              scanBoxMode={scanBoxMode}
               highlights={highlights.filter((h) => h.pageNumber === idx + 1)}
-              onAddHighlight={addHighlight}
-              onRemoveHighlight={removeHighlight}
+              onOpenMenuForSelection={(data) => setCtxMenu({ kind: 'selection', ...data })}
+              onOpenMenuForHighlight={(data) => setCtxMenu({ kind: 'highlight', ...data })}
+              onOpenNote={(hlId) => {
+                setActiveNoteId(hlId);
+                setCtxMenu(null);
+              }}
+              onAddScanBox={({ pageNumber: pNum, rects }) => {
+                setHighlights((prev) => [...prev, { id: makeId(), pageNumber: pNum, text: '', rects, note: '' }]);
+              }}
             />
           ))
         )}
       </div>
+
+      {/* Authentic Official CD-IELTS Context Menu (Highlight / Notes / Clear / Clear all) */}
+      {ctxMenu && (
+        <div
+          className="cd-context-menu"
+          style={clampMenuPos(ctxMenu.x, ctxMenu.y)}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {ctxMenu.kind === 'selection' ? (
+            <>
+              <button
+                type="button"
+                className="cd-ctx-item"
+                onClick={() => handleApplyHighlight(false)}
+              >
+                <Highlighter size={14} /> Highlight
+              </button>
+              <button
+                type="button"
+                className="cd-ctx-item"
+                onClick={() => handleApplyHighlight(true)}
+              >
+                <StickyNote size={14} /> Notes
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="cd-ctx-item"
+                onClick={() => {
+                  setActiveNoteId(ctxMenu.highlight.id);
+                  setCtxMenu(null);
+                }}
+              >
+                <StickyNote size={14} /> {ctxMenu.highlight.note ? 'View / Edit Note' : 'Notes'}
+              </button>
+              <button
+                type="button"
+                className="cd-ctx-item"
+                onClick={() => handleClearOne(ctxMenu.highlight.id)}
+              >
+                <Trash2 size={14} /> Clear
+              </button>
+              <button
+                type="button"
+                className="cd-ctx-item danger"
+                onClick={handleClearAll}
+              >
+                <Eraser size={14} /> Clear all
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Authentic CD-IELTS Yellow Sticky Note Panel */}
+      {activeNoteObj && (
+        <div className="cd-sticky-note">
+          <div className="cd-sticky-note-header">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: 12.5 }}>
+              <StickyNote size={14} /> Note (Page {activeNoteObj.pageNumber})
+            </span>
+            <button
+              type="button"
+              className="cd-sticky-close"
+              title="Close note"
+              onClick={() => setActiveNoteId(null)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+          {activeNoteObj.text && (
+            <div className="cd-sticky-quote">
+              “{activeNoteObj.text.length > 80 ? `${activeNoteObj.text.slice(0, 80)}...` : activeNoteObj.text}”
+            </div>
+          )}
+          <textarea
+            className="cd-sticky-textarea"
+            rows={4}
+            autoFocus
+            placeholder="Type your note here..."
+            value={activeNoteObj.note || ''}
+            onChange={(e) => {
+              const val = e.target.value;
+              setHighlights((prev) => prev.map((h) => (h.id === activeNoteObj.id ? { ...h, note: val } : h)));
+            }}
+          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', borderTop: '1px solid #fde047' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'transparent', color: '#991b1b', padding: '2px 6px', fontSize: 11.5 }}
+              onClick={() => handleClearOne(activeNoteObj.id)}
+            >
+              Clear Highlight
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: '#0f2942', color: '#fff', padding: '3px 10px', fontSize: 11.5 }}
+              onClick={() => setActiveNoteId(null)}
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
