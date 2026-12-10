@@ -246,7 +246,7 @@ function detectGroupType(blockText, answerMap, range) {
   }
 
   if (
-    /choose\s+(?:TWO|THREE|FOUR|2|3)\s+letters|which\s+(?:TWO|THREE|2|3)\b/i.test(blockText)
+    /choose\s+(?:TWO|THREE|FOUR|FIVE|2|3|4|5)\s+letters|which\s+(?:TWO|THREE|FOUR|FIVE|2|3|4|5)\b/i.test(blockText)
   ) {
     return 'mcq_multi';
   }
@@ -550,19 +550,25 @@ function parseQuestionGroup(blockText, answerMap, skill, groupIdx) {
     };
   }
 
-  // ==================== SPECIAL CASE 2: MCQ MULTI (CHOOSE TWO / THREE LETTERS) ====================
+  // ==================== SPECIAL CASE 2: MCQ MULTI (CHOOSE TWO / THREE / FOUR / FIVE LETTERS) ====================
   if (groupType === 'mcq_multi') {
-    const maxSelect = /THREE|3/i.test(blockText) ? 3 : 2;
+    const maxSelect = /FIVE|\b5\b/i.test(blockText)
+      ? 5
+      : /FOUR|\b4\b/i.test(blockText)
+        ? 4
+        : /THREE|\b3\b/i.test(blockText)
+          ? 3
+          : 2;
     const instrLines = [];
     const promptLines = [];
     const options = [];
 
     for (let i = 1; i < rawLines.length; i++) {
       const line = rawLines[i];
-      const optM = line.match(/^([A-H])(?:\s*[.):\-–]\s*|\s+)(.+)$/);
+      const optM = line.match(/^([A-L])(?:\s*[.):\-–]\s*|\s+)(.+)$/);
       if (optM && !/^A\s+(?:letter|answer|box)/i.test(line)) {
         options.push(`${optM[1]}. ${optM[2].trim()}`);
-      } else if (/^(?:Choose\s+(?:TWO|THREE)|Write\s+the\s+correct)/i.test(line)) {
+      } else if (/^(?:Choose\s+(?:TWO|THREE|FOUR|FIVE)|Write\s+the\s+correct)/i.test(line)) {
         instrLines.push(line);
       } else {
         promptLines.push(line);

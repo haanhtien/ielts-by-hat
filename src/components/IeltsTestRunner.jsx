@@ -1043,6 +1043,25 @@ function QuestionGroupsPane({
               </div>
             )}
 
+            {/* Optional Group Topic / Form Heading */}
+            {group.contentHeading && !hasInlineSummary && (
+              <div
+                style={{
+                  background: '#0f2942',
+                  color: '#ffffff',
+                  padding: '9px 14px',
+                  borderRadius: 8,
+                  fontWeight: 800,
+                  fontSize: '1.04em',
+                  textAlign: 'center',
+                  letterSpacing: '0.02em',
+                  marginBottom: 12
+                }}
+              >
+                {group.contentHeading}
+              </div>
+            )}
+
             {/* Interactive Inline Summary Completion (Authentic CD-IELTS Cloze) */}
             {hasInlineSummary ? (
               <SummaryInlineBox
@@ -1057,18 +1076,36 @@ function QuestionGroupsPane({
               />
             ) : (
               (group.questions || []).map((q) => (
-                <QuestionCard
-                  key={q.id}
-                  q={q}
-                  group={group}
-                  sharedOptions={sharedOptions}
-                  val={answers[q.id]}
-                  isActive={q.id === activeQuestionId}
-                  isFlagged={Boolean(flagged[q.id])}
-                  onFocus={() => onFocusQuestion(q.id)}
-                  onChange={(v) => onChangeAnswer(q.id, v)}
-                  onToggleFlag={() => onToggleFlag(q.id)}
-                />
+                <React.Fragment key={q.id}>
+                  {q.sectionHeading && (
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        fontSize: '1em',
+                        color: 'var(--navy)',
+                        padding: '6px 10px',
+                        marginTop: 12,
+                        marginBottom: 8,
+                        borderBottom: '2px solid #cbd5e1',
+                        background: 'rgba(15, 41, 66, 0.04)',
+                        borderRadius: '4px 4px 0 0'
+                      }}
+                    >
+                      {q.sectionHeading}
+                    </div>
+                  )}
+                  <QuestionCard
+                    q={q}
+                    group={group}
+                    sharedOptions={sharedOptions}
+                    val={answers[q.id]}
+                    isActive={q.id === activeQuestionId}
+                    isFlagged={Boolean(flagged[q.id])}
+                    onFocus={() => onFocusQuestion(q.id)}
+                    onChange={(v) => onChangeAnswer(q.id, v)}
+                    onToggleFlag={() => onToggleFlag(q.id)}
+                  />
+                </React.Fragment>
               ))
             )}
           </div>
@@ -1097,6 +1134,20 @@ function SummaryInlineBox({
 
   return (
     <div className="cd-question-card" style={{ lineHeight: 2.15, fontSize: '1em' }}>
+      {group.contentHeading && (
+        <div
+          style={{
+            fontWeight: 800,
+            fontSize: '1.08em',
+            textAlign: 'center',
+            paddingBottom: 8,
+            marginBottom: 12,
+            borderBottom: '2px solid #cbd5e1'
+          }}
+        >
+          {group.contentHeading}
+        </div>
+      )}
       {segments.map((seg, idx) => {
         const m = seg.match(/^\[(\d{1,2})\]$/);
         if (!m) {

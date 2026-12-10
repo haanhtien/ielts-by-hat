@@ -812,6 +812,9 @@ export async function downloadQuestionPaper(test) {
         if (group.instructions) {
           bodyHtml += `<div class="pdf-rich" style="font-size:11.5px;color:#334155;margin-bottom:8px;">${toRenderableRichHtml(group.instructions)}</div>`;
         }
+        if (group.contentHeading) {
+          bodyHtml += `<div style="font-weight:800;font-size:13px;color:#0f2942;text-align:center;padding:6px 10px;background:#e2e8f0;border-radius:6px;margin-bottom:8px;">${escapeHtml(group.contentHeading)}</div>`;
+        }
         if (group.imageUrl) {
           bodyHtml += `<div style="margin:8px 0;"><img crossorigin="anonymous" src="${escapeHtml(resolveImageUrl(group.imageUrl))}" style="max-width:100%;max-height:320px;border:1px solid #cbd5e1;border-radius:6px;" /></div>`;
         }
@@ -825,9 +828,12 @@ export async function downloadQuestionPaper(test) {
             /\[(\d{1,2})\]/g,
             ' <strong>[$1] ____________</strong> '
           );
-          bodyHtml += `<div style="background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:10px 12px;margin-bottom:8px;line-height:1.8;">${renderedSummary}</div>`;
+          bodyHtml += `<div style="background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:10px 12px;margin-bottom:8px;line-height:1.8;white-space:pre-wrap;">${renderedSummary}</div>`;
         }
         (group.questions || []).forEach((q) => {
+          if (q.sectionHeading) {
+            bodyHtml += `<div style="font-weight:700;font-size:12px;color:#0f2942;margin-top:8px;margin-bottom:4px;border-bottom:1px solid #cbd5e1;padding-bottom:2px;">${escapeHtml(q.sectionHeading)}</div>`;
+          }
           bodyHtml += `<div class="pdf-no-break" style="margin-bottom:6px;padding:4px 0;">
             <strong>${escapeHtml(q.number)}.</strong> ${escapeHtml(q.prompt || '')}
             ${

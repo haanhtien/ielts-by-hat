@@ -25,11 +25,11 @@ export const QUESTION_TYPES = [
   },
   {
     id: 'mcq_multi',
-    label: 'Multiple Choice (Choose TWO / THREE)',
+    label: 'Multiple Choice (Choose TWO / THREE / FOUR)',
     shortLabel: 'MCQ (Multi)',
     hasSharedBox: false,
     defaultOptions: ['A. ', 'B. ', 'C. ', 'D. ', 'E. '],
-    placeholderAnswer: 'B, D'
+    placeholderAnswer: 'B, D (or A, C, E, G)'
   },
   {
     id: 'fill_blank',
@@ -128,7 +128,7 @@ export function extractOptionCode(opt) {
   const s = String(opt || '').trim();
   const roman = s.match(/^(x{0,1}(?:ix|iv|v?i{1,3}))(?:\s*[.):\-–]\s*|$)/i);
   if (roman && roman[1]) return roman[1].toLowerCase();
-  const letter = s.match(/^([A-L])(?:\s*[.):\-–]\s*|$)/i);
+  const letter = s.match(/^([A-P])(?:\s*[.):\-–]\s*|$)/i);
   if (letter && letter[1]) return letter[1].toUpperCase();
   return s;
 }

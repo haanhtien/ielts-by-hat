@@ -60,6 +60,7 @@ function createBlankGroup(type = 'tfng', startNum = 1) {
                           ? 'Choose the correct letter, A, B, C or D.'
                           : 'Complete the sentences below. Write ONE WORD AND/OR A NUMBER for each answer.',
     sharedOptions: meta.hasSharedBox ? [...meta.defaultOptions] : [],
+    contentHeading: '',
     summaryText:
       type === 'summary_completion'
         ? `Enter summary text using [${startNum}], [${startNum + 1}] to create inline fill-in-the-blank boxes...`
@@ -1478,6 +1479,16 @@ export default function TestEditorModal({
                               </div>
 
                               <div className="form-group">
+                                <label>Topic / Box Heading (optional — e.g. WEST BAY HOTEL, The Impact of Urban Trees)</label>
+                                <input
+                                  className="form-control"
+                                  placeholder="Optional bold heading displayed above this set of notes/questions..."
+                                  value={group.contentHeading || ''}
+                                  onChange={(e) => updateGroup(pIdx, gIdx, { contentHeading: e.target.value })}
+                                />
+                              </div>
+
+                              <div className="form-group">
                                 <label>Group Image (optional — Upload image or paste Google Drive link)</label>
                                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                                   <label className="btn btn-outline btn-sm">
@@ -1560,6 +1571,17 @@ export default function TestEditorModal({
                                       </button>
                                     </div>
 
+                                    <div className="form-group" style={{ marginBottom: 8 }}>
+                                      <label style={{ fontSize: 12 }}>Subheading above Q#{q.number} (optional — e.g. Environmental benefits)</label>
+                                      <input
+                                        className="form-control"
+                                        style={{ padding: '5px 9px', fontSize: 13 }}
+                                        placeholder="Leave blank if no subheading before this question"
+                                        value={q.sectionHeading || ''}
+                                        onChange={(e) => updateQuestionInGroup(pIdx, gIdx, qIdx, { sectionHeading: e.target.value })}
+                                      />
+                                    </div>
+
                                     <div className="form-row">
                                       <div className="form-group">
                                         <label>{group.type === 'matching_headings' ? 'Paragraph to Match (e.g. Paragraph A)' : 'Question Prompt'}</label>
@@ -1586,13 +1608,30 @@ export default function TestEditorModal({
                                         <label>Number of Choices Required</label>
                                         <select
                                           className="form-control"
-                                          style={{ maxWidth: 200 }}
+                                          style={{ maxWidth: 220 }}
                                           value={q.maxSelect || 2}
-                                          onChange={(e) => updateQuestionInGroup(pIdx, gIdx, qIdx, { maxSelect: Number(e.target.value) })}
+                                          onChange={(e) => {
+                                            const nextMax = Number(e.target.value);
+                                            const curOpts = q.options || [];
+                                            const minOpts = nextMax >= 4 ? nextMax * 2 : nextMax + 3;
+                                            let nextOpts = curOpts;
+                                            if (curOpts.length < minOpts) {
+                                              const extra = [];
+                                              for (let k = curOpts.length; k < minOpts; k++) {
+                                                extra.push(`${String.fromCharCode(65 + k)}. `);
+                                              }
+                                              nextOpts = [...curOpts, ...extra];
+                                            }
+                                            updateQuestionInGroup(pIdx, gIdx, qIdx, {
+                                              maxSelect: nextMax,
+                                              options: nextOpts
+                                            });
+                                          }}
                                         >
-                                          <option value={2}>Choose TWO</option>
-                                          <option value={3}>Choose THREE</option>
-                                          <option value={4}>Choose FOUR</option>
+                                          <option value={2}>Choose TWO (2 answers)</option>
+                                          <option value={3}>Choose THREE (3 answers)</option>
+                                          <option value={4}>Choose FOUR (4 answers)</option>
+                                          <option value={5}>Choose FIVE (5 answers)</option>
                                         </select>
                                       </div>
                                     )}
