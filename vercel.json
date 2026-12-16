@@ -23,6 +23,6 @@
   ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.js" },
-    { "source": "/((?!api/|assets/|samples/|robots\\.txt).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|samples/|robots\\.txt|privacy\\.html).*)", "destination": "/index.html" }
   ]
 }

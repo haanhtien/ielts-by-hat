@@ -243,7 +243,10 @@ export default function AuthScreen({ onAuthenticated }) {
             <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 1 }} color="#64748b" />
             <span>
               Independent educational portal — not affiliated with, endorsed by, or an official service of
-              British Council, IDP Education, or Cambridge University Press &amp; Assessment.
+              British Council, IDP Education, or Cambridge University Press &amp; Assessment.{' '}
+              <a href="/privacy.html" style={{ color: '#0f766e', fontWeight: 600 }}>
+                Privacy Policy
+              </a>
             </span>
           </div>
         </div>
