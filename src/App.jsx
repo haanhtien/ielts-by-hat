@@ -81,7 +81,7 @@ export default function App() {
           <div className="brand-mark">HAT</div>
           <div>
             <div className="brand-title">IELTS by HAT</div>
-            <div className="brand-sub">Official Mock Exam & Practice Platform</div>
+            <div className="brand-sub">Private Classroom Practice Portal</div>
           </div>
         </div>
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GraduationCap, UserCheck, LogIn, UserPlus, KeyRound } from 'lucide-react';
+import { GraduationCap, UserCheck, LogIn, UserPlus, KeyRound, BookOpen, ShieldCheck } from 'lucide-react';
 import { loginAccount, registerAccount, setStoredToken } from '../api.js';
 
 export default function AuthScreen({ onAuthenticated }) {
@@ -51,10 +51,10 @@ export default function AuthScreen({ onAuthenticated }) {
               IELTS by HAT
             </div>
             <h1 style={{ margin: '0 0 6px 0', fontSize: 22, color: 'var(--navy)' }}>
-              {tab === 'login' ? 'Sign in to your account' : 'Create your account'}
+              {tab === 'login' ? 'Sign in to HAT Classroom' : 'Create your classroom account'}
             </h1>
             <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)' }}>
-              Authentic Computer-Delivered IELTS Exam & Practice Platform
+              Private Study & Practice Portal for HAT Students
             </p>
           </div>
 
@@ -147,6 +147,7 @@ export default function AuthScreen({ onAuthenticated }) {
                     type="text"
                     className="form-control"
                     placeholder="e.g. Emily Tran"
+                    autoComplete="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     required
@@ -161,6 +162,7 @@ export default function AuthScreen({ onAuthenticated }) {
                 type="email"
                 className="form-control"
                 placeholder="you@example.com"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -173,6 +175,7 @@ export default function AuthScreen({ onAuthenticated }) {
                 type="password"
                 className="form-control"
                 placeholder={tab === 'register' ? 'At least 6 characters' : 'Enter your password'}
+                autoComplete={tab === 'register' ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -214,6 +217,35 @@ export default function AuthScreen({ onAuthenticated }) {
                   : `Create ${role === 'teacher' ? 'Teacher' : 'Student'} Account`}
             </button>
           </form>
+        </div>
+
+        {/* Private Classroom Info & Non-Affiliation Notice */}
+        <div
+          style={{
+            marginTop: 14,
+            padding: '14px 16px',
+            background: '#f8fafc',
+            border: '1px solid #e2e8f0',
+            borderRadius: 10,
+            fontSize: 12.5,
+            color: '#475569',
+            lineHeight: 1.55
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#1e293b', marginBottom: 4 }}>
+            <BookOpen size={14} color="#0f766e" /> About HAT Private Classroom
+          </div>
+          <p style={{ margin: '0 0 8px 0' }}>
+            This is a private online study workspace created by HAT for enrolled English students to practice
+            Listening, Reading, Writing, and Speaking assignments and receive teacher feedback.
+          </p>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 11.5, color: '#64748b' }}>
+            <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 1 }} color="#64748b" />
+            <span>
+              Independent educational portal — not affiliated with, endorsed by, or an official service of
+              British Council, IDP Education, or Cambridge University Press &amp; Assessment.
+            </span>
+          </div>
         </div>
       </div>
     </div>
