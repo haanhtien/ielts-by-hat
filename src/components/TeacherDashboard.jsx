@@ -21,11 +21,18 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  ZoomIn
+  ZoomIn,
+  Search,
+  ArrowUpDown
 } from 'lucide-react';
 import { exportSubmissionPdf } from '../utils/exportPdf.js';
 import { resolveImageUrl, resolvePdfEmbedUrl } from '../utils/media.js';
 import { toRenderableRichHtml } from '../utils/richText.js';
+import {
+  TEST_SORT_OPTIONS,
+  filterAndSortTests,
+  formatTestShortDate
+} from '../utils/testSort.js';
 import {
   fetchTests,
   fetchSubmissions,
@@ -77,6 +84,8 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
   const [activeTab, setActiveTab] = useState('tests'); // 'tests' | 'groups' | 'submissions' | 'settings'
   const [skillFilter, setSkillFilter] = useState('all');
   const [groupFilter, setGroupFilter] = useState('all');
+  const [testSearchQuery, setTestSearchQuery] = useState('');
+  const [testSortBy, setTestSortBy] = useState('name_asc');
   const [subStatusFilter, setSubStatusFilter] = useState('all');
 
   const [tests, setTests] = useState([]);
@@ -146,12 +155,15 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
     loadData();
   }, []);
 
-  const filteredTests = tests.filter((t) => {
-    if (skillFilter !== 'all' && t.skill !== skillFilter) return false;
-    if (groupFilter === 'ungrouped') return !t.groupId;
-    if (groupFilter !== 'all' && t.groupId !== groupFilter) return false;
-    return true;
-  });
+  const filteredTests = filterAndSortTests(
+    tests.filter((t) => {
+      if (skillFilter !== 'all' && t.skill !== skillFilter) return false;
+      if (groupFilter === 'ungrouped') return !t.groupId;
+      if (groupFilter !== 'all' && t.groupId !== groupFilter) return false;
+      return true;
+    }),
+    { searchQuery: testSearchQuery, sortBy: testSortBy, groups }
+  );
 
   const filteredSubs = submissions.filter((s) => {
     if (skillFilter !== 'all' && s.skill !== skillFilter) return false;
@@ -339,18 +351,81 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
           </div>
 
           {activeTab === 'tests' && (
-            <select
-              className="form-control"
-              style={{ width: 'auto', minWidth: 220, padding: '6px 10px' }}
-              value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value)}
-            >
-              <option value="all">All Groups / Levels</option>
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>{g.name}</option>
-              ))}
-              <option value="ungrouped">Ungrouped</option>
-            </select>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', flex: '1 1 360px', justifyContent: 'flex-end' }}>
+              <div style={{ position: 'relative', flex: '1 1 200px', maxWidth: 320 }}>
+                <Search
+                  size={14}
+                  style={{
+                    position: 'absolute',
+                    left: 10,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: '#64748b',
+                    pointerEvents: 'none'
+                  }}
+                />
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="Search tests..."
+                  value={testSearchQuery}
+                  onChange={(e) => setTestSearchQuery(e.target.value)}
+                  style={{ paddingLeft: 30, paddingRight: testSearchQuery ? 28 : 10, height: 35, fontSize: 13 }}
+                />
+                {testSearchQuery && (
+                  <button
+                    type="button"
+                    title="Clear search"
+                    onClick={() => setTestSearchQuery('')}
+                    style={{
+                      position: 'absolute',
+                      right: 6,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#64748b',
+                      cursor: 'pointer',
+                      padding: 2,
+                      display: 'inline-flex',
+                      alignItems: 'center'
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <select
+                className="form-control"
+                style={{ width: 'auto', minWidth: 185, height: 35, padding: '5px 10px', fontSize: 13 }}
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value)}
+              >
+                <option value="all">All Groups / Levels</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+                <option value="ungrouped">Ungrouped</option>
+              </select>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <ArrowUpDown size={14} color="#475569" />
+                <select
+                  className="form-control"
+                  aria-label="Sort tests"
+                  style={{ width: 'auto', minWidth: 195, height: 35, padding: '5px 10px', fontSize: 13 }}
+                  value={testSortBy}
+                  onChange={(e) => setTestSortBy(e.target.value)}
+                >
+                  {TEST_SORT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           )}
 
           {activeTab === 'submissions' && (
@@ -419,7 +494,9 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                       <td>
                         <strong style={{ color: 'var(--navy)' }}>{t.title}</strong>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                          {t.durationMinutes} mins • {t.description ? t.description.slice(0, 75) : 'IELTS Assessment'}
+                          {t.durationMinutes} mins
+                          {formatTestShortDate(t) ? ` • Added ${formatTestShortDate(t)}` : ''}
+                          {' • '}{t.description ? t.description.slice(0, 75) : 'IELTS Assessment'}
                         </div>
                       </td>
                       <td>

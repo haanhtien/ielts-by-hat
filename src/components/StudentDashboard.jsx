@@ -16,9 +16,16 @@ import {
   FolderKanban,
   Download,
   FileDown,
-  KeyRound
+  KeyRound,
+  Search,
+  ArrowUpDown
 } from 'lucide-react';
 import { fetchTests, fetchSubmissions, fetchGroups, changeMyPassword } from '../api.js';
+import {
+  TEST_SORT_OPTIONS,
+  filterAndSortTests,
+  formatTestShortDate
+} from '../utils/testSort.js';
 import {
   downloadQuestionPaper,
   downloadListeningAudio,
@@ -37,6 +44,8 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
   const [activeSkill, setActiveSkill] = useState('listening'); // or 'history'
   const [activeCategory, setActiveCategory] = useState('exam'); // 'exam' | 'practice'
   const [activeGroupId, setActiveGroupId] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('name_asc');
   const [tests, setTests] = useState([]);
   const [groups, setGroups] = useState([]);
   const [history, setHistory] = useState([]);
@@ -364,7 +373,7 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
 
           {/* Group / Level Filter Pills */}
           {groups.length > 0 && (
-            <div style={{ display: 'flex', gap: 8, marginBottom: 18, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <FolderKanban size={15} /> Level / Group:
               </span>
@@ -397,6 +406,79 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
             </div>
           )}
 
+          {/* Search & Sort Toolbar */}
+          <div
+            style={{
+              display: 'flex',
+              gap: 10,
+              marginBottom: 18,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}
+          >
+            <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 460 }}>
+              <Search
+                size={15}
+                style={{
+                  position: 'absolute',
+                  left: 11,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: '#64748b',
+                  pointerEvents: 'none'
+                }}
+              />
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Search tests by title or keyword..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{ paddingLeft: 34, paddingRight: searchQuery ? 32 : 12, height: 38, fontSize: 13.5 }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  title="Clear search"
+                  onClick={() => setSearchQuery('')}
+                  style={{
+                    position: 'absolute',
+                    right: 8,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#64748b',
+                    cursor: 'pointer',
+                    padding: 2,
+                    display: 'inline-flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ArrowUpDown size={15} color="#475569" />
+              <select
+                className="form-control"
+                aria-label="Sort tests"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                style={{ width: 'auto', minWidth: 205, height: 38, padding: '6px 10px', fontSize: 13.5 }}
+              >
+                {TEST_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           {/* Grouped Tests List */}
           {loading ? (
             <div className="card card-pad" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -408,8 +490,30 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
             </div>
           ) : (
             (() => {
-              const visibleTests =
+              const groupFiltered =
                 activeGroupId === 'all' ? tests : tests.filter((t) => t.groupId === activeGroupId);
+              const visibleTests = filterAndSortTests(groupFiltered, { searchQuery, sortBy, groups });
+
+              if (visibleTests.length === 0) {
+                return (
+                  <div className="card card-pad" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <div style={{ marginBottom: 10 }}>
+                      No tests match <strong>&ldquo;{searchQuery.trim()}&rdquo;</strong>.
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setActiveGroupId('all');
+                      }}
+                    >
+                      Clear Search & Filter
+                    </button>
+                  </div>
+                );
+              }
+
               const sections = [];
               groups.forEach((g) => {
                 const items = visibleTests.filter((t) => t.groupId === g.id);
@@ -446,6 +550,7 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                   <div className="test-list">
                     {sec.items.map((test) => {
                       const isPdfDirect = test.displayMode === 'pdf_direct';
+                      const shortDate = formatTestShortDate(test);
                       const detailLabel =
                         test.skill === 'writing'
                           ? (test.tasks || []).length === 1
@@ -470,6 +575,7 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                               )}
                               <span><Clock size={13} style={{ verticalAlign: 'middle' }} /> {test.durationMinutes} mins</span>
                               <span>• {detailLabel}</span>
+                              {shortDate && <span style={{ color: '#64748b' }}>• {shortDate}</span>}
                             </div>
                             <h4>{test.title}</h4>
                             <p>{test.description || 'Official IELTS format assessment.'}</p>
