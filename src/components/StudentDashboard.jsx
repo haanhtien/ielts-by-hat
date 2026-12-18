@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Headphones,
   BookOpen,
@@ -18,7 +18,8 @@ import {
   FileDown,
   KeyRound,
   Search,
-  ArrowUpDown
+  ArrowUpDown,
+  CheckCircle2
 } from 'lucide-react';
 import { fetchTests, fetchSubmissions, fetchGroups, changeMyPassword } from '../api.js';
 import {
@@ -40,6 +41,23 @@ const SKILLS = [
   { id: 'speaking', label: 'Speaking', desc: 'Take Notes & Record Audio', icon: Mic }
 ];
 
+function getSubmissionSummary(sub) {
+  const band = sub?.teacherGrade?.band ?? sub?.autoScore?.band;
+  const hasBand = band !== null && band !== undefined && band !== '';
+  const status =
+    sub?.teacherGrade?.status ||
+    (sub?.autoScore || sub?.teacherGrade?.gradedAt || hasBand ? 'graded' : 'pending');
+  const rawScore =
+    sub?.autoScore && Number(sub.autoScore.total) > 0
+      ? `${sub.autoScore.correct}/${sub.autoScore.total}`
+      : '';
+  return {
+    status,
+    band: hasBand ? Number(band) : null,
+    rawScore
+  };
+}
+
 export default function StudentDashboard({ user, onStartTest, onViewSubmission }) {
   const [activeSkill, setActiveSkill] = useState('listening'); // or 'history'
   const [activeCategory, setActiveCategory] = useState('exam'); // 'exam' | 'practice'
@@ -52,6 +70,7 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
   const [loading, setLoading] = useState(false);
 
   const [selectedTest, setSelectedTest] = useState(null);
+  const [historyTestModal, setHistoryTestModal] = useState(null);
   const [practiceTiming, setPracticeTiming] = useState('exam_timer'); // 'exam_timer' | 'unlimited'
   const [downloadingKey, setDownloadingKey] = useState('');
 
@@ -103,7 +122,21 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
 
   useEffect(() => {
     fetchGroups().then(setGroups).catch(() => {});
+    fetchSubmissions().then(setHistory).catch(() => {});
   }, []);
+
+  const submissionsByTestId = useMemo(() => {
+    const map = new Map();
+    const sorted = [...history].sort(
+      (a, b) => Date.parse(b?.submittedAt || 0) - Date.parse(a?.submittedAt || 0)
+    );
+    for (const sub of sorted) {
+      if (!sub?.testId) continue;
+      if (!map.has(sub.testId)) map.set(sub.testId, []);
+      map.get(sub.testId).push(sub);
+    }
+    return map;
+  }, [history]);
 
   useEffect(() => {
     let mounted = true;
@@ -551,6 +584,9 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                     {sec.items.map((test) => {
                       const isPdfDirect = test.displayMode === 'pdf_direct';
                       const shortDate = formatTestShortDate(test);
+                      const testAttempts = submissionsByTestId.get(test.id) || [];
+                      const latestAttempt = testAttempts[0] || null;
+                      const latestSummary = latestAttempt ? getSubmissionSummary(latestAttempt) : null;
                       const detailLabel =
                         test.skill === 'writing'
                           ? (test.tasks || []).length === 1
@@ -564,18 +600,87 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                       return (
                         <div key={test.id} className="test-card">
                           <div>
-                            <div className="test-meta" style={{ marginBottom: 8 }}>
-                              <span className={`badge ${activeCategory === 'exam' ? 'badge-exam' : 'badge-practice'}`}>
-                                {activeCategory === 'exam' ? 'Real Exam' : 'Practice'}
-                              </span>
-                              {isPdfDirect && (
-                                <span className="badge badge-both">
-                                  <FileText size={11} /> PDF Test
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'flex-start',
+                                gap: 10,
+                                marginBottom: 8
+                              }}
+                            >
+                              <div className="test-meta" style={{ marginBottom: 0 }}>
+                                <span className={`badge ${activeCategory === 'exam' ? 'badge-exam' : 'badge-practice'}`}>
+                                  {activeCategory === 'exam' ? 'Real Exam' : 'Practice'}
                                 </span>
+                                {isPdfDirect && (
+                                  <span className="badge badge-both">
+                                    <FileText size={11} /> PDF Test
+                                  </span>
+                                )}
+                                <span><Clock size={13} style={{ verticalAlign: 'middle' }} /> {test.durationMinutes} mins</span>
+                                <span>• {detailLabel}</span>
+                                {shortDate && <span style={{ color: '#64748b' }}>• {shortDate}</span>}
+                              </div>
+
+                              {latestSummary && (
+                                <button
+                                  type="button"
+                                  onClick={() => setHistoryTestModal(test)}
+                                  title={`Latest attempt: ${new Date(latestAttempt.submittedAt).toLocaleString('en-GB')} — Click to view history`}
+                                  style={{
+                                    flexShrink: 0,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'flex-end',
+                                    padding: '4px 9px',
+                                    borderRadius: 8,
+                                    cursor: 'pointer',
+                                    lineHeight: 1.2,
+                                    border:
+                                      latestSummary.status === 'pending'
+                                        ? '1px solid #fcd34d'
+                                        : '1px solid #99f6e4',
+                                    background:
+                                      latestSummary.status === 'pending' ? '#fffbeb' : '#f0fdfa',
+                                    color:
+                                      latestSummary.status === 'pending' ? '#b45309' : '#0f766e'
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 4,
+                                      fontSize: 12,
+                                      fontWeight: 800,
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    <CheckCircle2 size={13} />
+                                    {latestSummary.status === 'pending'
+                                      ? 'Submitted'
+                                      : latestSummary.band !== null
+                                        ? `Band ${latestSummary.band.toFixed(1)}`
+                                        : 'Graded'}
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontSize: 10.5,
+                                      fontWeight: 600,
+                                      opacity: 0.85,
+                                      marginTop: 2,
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    {latestSummary.status === 'pending'
+                                      ? 'Pending review'
+                                      : latestSummary.rawScore
+                                        ? `${latestSummary.rawScore} • Latest`
+                                        : 'Latest score'}
+                                  </span>
+                                </button>
                               )}
-                              <span><Clock size={13} style={{ verticalAlign: 'middle' }} /> {test.durationMinutes} mins</span>
-                              <span>• {detailLabel}</span>
-                              {shortDate && <span style={{ color: '#64748b' }}>• {shortDate}</span>}
                             </div>
                             <h4>{test.title}</h4>
                             <p>{test.description || 'Official IELTS format assessment.'}</p>
@@ -593,6 +698,25 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
                             >
                               <Play size={15} />
                               {activeCategory === 'exam' ? 'Enter Real Exam Room' : 'Start Practice'}
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              style={{
+                                width: '100%',
+                                ...(testAttempts.length > 0
+                                  ? {
+                                      background: '#f8fafc',
+                                      borderColor: '#cbd5e1',
+                                      color: 'var(--navy)',
+                                      fontWeight: 600
+                                    }
+                                  : { color: '#64748b' })
+                              }}
+                              onClick={() => setHistoryTestModal(test)}
+                            >
+                              <History size={13} /> Attempt History ({testAttempts.length})
                             </button>
 
                             {activeCategory === 'practice' && (
@@ -727,6 +851,143 @@ export default function StudentDashboard({ user, onStartTest, onViewSubmission }
           </div>
         </div>
       )}
+
+      {/* PER-TEST ATTEMPT HISTORY MODAL */}
+      {historyTestModal && (() => {
+        const attempts = submissionsByTestId.get(historyTestModal.id) || [];
+        return (
+          <div className="modal-backdrop" onClick={() => setHistoryTestModal(null)}>
+            <div className="modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 720 }}>
+              <div className="modal-header">
+                <div>
+                  <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+                    <History size={18} /> Attempt History
+                  </h2>
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
+                    <strong>{historyTestModal.title}</strong> • {attempts.length} attempt{attempts.length === 1 ? '' : 's'}
+                  </div>
+                </div>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setHistoryTestModal(null)}>
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="modal-body" style={{ maxHeight: '65vh', overflowY: 'auto' }}>
+                {attempts.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '26px 12px', color: 'var(--text-muted)' }}>
+                    <p style={{ margin: '0 0 14px 0', fontSize: 14 }}>
+                      You have not completed this test yet.
+                    </p>
+                    <button
+                      type="button"
+                      className={`btn ${activeCategory === 'exam' ? 'btn-crimson' : 'btn-teal'}`}
+                      onClick={() => {
+                        const target = historyTestModal;
+                        setHistoryTestModal(null);
+                        setPracticeTiming('exam_timer');
+                        setSelectedTest(target);
+                      }}
+                    >
+                      <Play size={15} /> {activeCategory === 'exam' ? 'Enter Real Exam Room' : 'Start Practice'}
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Mode</th>
+                          <th>Submitted</th>
+                          <th>Score / Status</th>
+                          <th style={{ textAlign: 'right' }}>Review</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {attempts.map((sub, idx) => {
+                          const summary = getSubmissionSummary(sub);
+                          const attemptNum = attempts.length - idx;
+                          return (
+                            <tr key={sub.id}>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <strong>#{attemptNum}</strong>
+                                {idx === 0 && (
+                                  <span
+                                    className="badge badge-practice"
+                                    style={{ marginLeft: 6, fontSize: 10.5, padding: '2px 6px' }}
+                                  >
+                                    Latest
+                                  </span>
+                                )}
+                              </td>
+                              <td>
+                                <span className={`badge ${sub.mode === 'exam' ? 'badge-exam' : 'badge-practice'}`}>
+                                  {sub.mode === 'exam' ? 'Real Exam' : 'Practice'}
+                                </span>
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap', fontSize: 13 }}>
+                                {new Date(sub.submittedAt).toLocaleString('en-GB')}
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                {summary.status === 'pending' ? (
+                                  <span className="badge badge-warn">Pending Review</span>
+                                ) : summary.band !== null ? (
+                                  <div>
+                                    <strong style={{ color: 'var(--navy)' }}>Band {summary.band.toFixed(1)}</strong>
+                                    {summary.rawScore && (
+                                      <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 6 }}>
+                                        ({summary.rawScore})
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="badge badge-practice">Graded ✓</span>
+                                )}
+                              </td>
+                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                {sub.skill === 'writing' && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    style={{ marginRight: 6 }}
+                                    disabled={downloadingKey === `sub-${sub.id}`}
+                                    title="Download Writing PDF Report"
+                                    onClick={() =>
+                                      handleDownloadAction(`sub-${sub.id}`, () =>
+                                        exportSubmissionPdf(sub, { includeGrading: summary.status === 'graded' })
+                                      )
+                                    }
+                                  >
+                                    <FileDown size={13} /> {downloadingKey === `sub-${sub.id}` ? '...' : 'PDF'}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => {
+                                    setHistoryTestModal(null);
+                                    onViewSubmission(sub);
+                                  }}
+                                >
+                                  View Results
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setHistoryTestModal(null)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* PRE-START MODAL */}
       {selectedTest && (
