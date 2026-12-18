@@ -427,7 +427,9 @@ export default function PdfHighlighterViewer({ url, title = 'IELTS Question PDF'
       setCtxMenu(null);
     };
     const onKey = (e) => {
-      if (e.key === 'Escape') setCtxMenu(null);
+      if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c')) {
+        setCtxMenu(null);
+      }
     };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);

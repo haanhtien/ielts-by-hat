@@ -90,25 +90,19 @@ export default function ExamLockdownGuard({ active, paused = false, onViolations
     };
 
     const handleContextMenu = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      // Allow native right-click (Paste/Copy) inside answer inputs & essay textareas
+      if (tag === 'textarea' || tag === 'input') return;
       e.preventDefault();
     };
 
     const handleKeyDown = (e) => {
-      const tag = (e.target?.tagName || '').toLowerCase();
-      const isEditable = tag === 'textarea' || tag === 'input';
-
-      // Block DevTools / View Source / New Tab / Print / Save
+      // Block DevTools / View Source / Print / Save (keep Ctrl+C / Ctrl+V / Ctrl+X allowed like real CD-IELTS)
       if (
         e.key === 'F12' ||
         (e.ctrlKey && e.shiftKey && ['I', 'J', 'C'].includes(e.key.toUpperCase())) ||
-        (e.ctrlKey && ['U', 'S', 'P'].includes(e.key.toUpperCase()))
+        ((e.ctrlKey || e.metaKey) && ['U', 'S', 'P'].includes(e.key.toUpperCase()))
       ) {
-        e.preventDefault();
-        return;
-      }
-
-      // Block copy/paste outside input/textarea
-      if (!isEditable && (e.ctrlKey || e.metaKey) && ['C', 'V', 'X'].includes(e.key.toUpperCase())) {
         e.preventDefault();
       }
     };
