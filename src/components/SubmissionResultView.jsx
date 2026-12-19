@@ -11,9 +11,11 @@ import {
   Download,
   FileDown,
   FileText,
-  Headphones
+  Headphones,
+  BookOpen
 } from 'lucide-react';
 import WritingAnnotator from './WritingAnnotator.jsx';
+import SubmissionReviewView from './SubmissionReviewView.jsx';
 import { fetchTestPaper } from '../api.js';
 import { resolveAudioPlaybackUrl, resolveImageUrl, resolvePdfEmbedUrl } from '../utils/media.js';
 import { toRenderableRichHtml } from '../utils/richText.js';
@@ -35,8 +37,12 @@ function formatDuration(sec) {
 export default function SubmissionResultView({ submission, onBack }) {
   const [busyAction, setBusyAction] = useState('');
   const [exportErr, setExportErr] = useState('');
+  const [showReviewMode, setShowReviewMode] = useState(false);
 
   if (!submission) return null;
+  if (showReviewMode) {
+    return <SubmissionReviewView submission={submission} onClose={() => setShowReviewMode(false)} />;
+  }
   const {
     autoScore,
     teacherGrade,
@@ -176,6 +182,14 @@ export default function SubmissionResultView({ submission, onBack }) {
             alignItems: 'center'
           }}
         >
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setShowReviewMode(true)}
+          >
+            <BookOpen size={14} /> Review Test &amp; My Answers
+          </button>
+
           {submission.skill === 'writing' && (
             <>
               <button
@@ -314,9 +328,18 @@ export default function SubmissionResultView({ submission, onBack }) {
       {/* Auto-graded Answer Key Breakdown */}
       {autoScore && (
         <div className="card card-pad" style={{ marginBottom: 20 }}>
-          <h3 style={{ margin: '0 0 14px 0', color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Award size={18} /> Detailed Answer Key & Explanations
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+            <h3 style={{ margin: 0, color: 'var(--navy)', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Award size={18} /> Detailed Answer Key & Explanations
+            </h3>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setShowReviewMode(true)}
+            >
+              <BookOpen size={14} /> Review Full Test &amp; Answers Side-by-Side
+            </button>
+          </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="data-table">
               <thead>
