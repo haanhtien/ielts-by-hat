@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Edit3,
@@ -80,6 +80,20 @@ function getSubmissionStatus(sub) {
   return 'pending';
 }
 
+function matchesStudentEntry(sub, entry) {
+  if (!sub || !entry) return false;
+  if (entry.userId && sub.userId && sub.userId === entry.userId) return true;
+  const entryEmail = String(entry.email || '').trim().toLowerCase();
+  const subEmail = String(sub.studentEmail || '').trim().toLowerCase();
+  if (entryEmail && subEmail && entryEmail === subEmail) return true;
+  if (!sub.userId && !subEmail) {
+    const entryName = String(entry.name || '').trim().toLowerCase();
+    const subName = String(sub.studentName || '').trim().toLowerCase();
+    if (entryName && subName && entryName === subName) return true;
+  }
+  return false;
+}
+
 export default function TeacherDashboard({ user, teacherInviteCode, onInviteCodeChange }) {
   const [activeTab, setActiveTab] = useState('tests'); // 'tests' | 'groups' | 'submissions' | 'settings'
   const [skillFilter, setSkillFilter] = useState('all');
@@ -87,6 +101,7 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
   const [testSearchQuery, setTestSearchQuery] = useState('');
   const [testSortBy, setTestSortBy] = useState('name_asc');
   const [subStatusFilter, setSubStatusFilter] = useState('all');
+  const [studentFilter, setStudentFilter] = useState('all');
 
   const [tests, setTests] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -165,7 +180,66 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
     { searchQuery: testSearchQuery, sortBy: testSortBy, groups }
   );
 
-  const filteredSubs = submissions.filter((s) => {
+  const studentDirectory = useMemo(() => {
+    const entries = [];
+
+    // Include all student accounts + any teacher account that has submissions
+    for (const acc of accounts) {
+      const subCount = submissions.filter((s) =>
+        matchesStudentEntry(s, { userId: acc.id, email: acc.email, name: acc.name })
+      ).length;
+      if (acc.role === 'student' || subCount > 0) {
+        entries.push({
+          key: acc.id,
+          userId: acc.id,
+          name: acc.name || 'Unnamed',
+          email: acc.email || '',
+          studentCode: acc.studentCode || '',
+          role: acc.role || 'student',
+          submissionCount: subCount
+        });
+      }
+    }
+
+    // Include any submissions from removed/legacy accounts not in current accounts list
+    for (const sub of submissions) {
+      const matched = entries.find((e) => matchesStudentEntry(sub, e));
+      if (!matched) {
+        const fallbackKey = `ext:${sub.userId || (sub.studentEmail || '').trim().toLowerCase() || (sub.studentName || 'unknown').trim().toLowerCase()}`;
+        const existingExt = entries.find((e) => e.key === fallbackKey);
+        if (existingExt) {
+          existingExt.submissionCount += 1;
+        } else {
+          entries.push({
+            key: fallbackKey,
+            userId: sub.userId || '',
+            name: sub.studentName || 'Unknown Student',
+            email: sub.studentEmail || '',
+            studentCode: sub.studentCode || '',
+            role: 'student',
+            submissionCount: 1
+          });
+        }
+      }
+    }
+
+    entries.sort((a, b) =>
+      String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: 'base' })
+    );
+    return entries;
+  }, [accounts, submissions]);
+
+  const selectedStudentEntry = useMemo(
+    () => (studentFilter === 'all' ? null : studentDirectory.find((e) => e.key === studentFilter) || null),
+    [studentFilter, studentDirectory]
+  );
+
+  const studentScopedSubs = useMemo(() => {
+    if (!selectedStudentEntry) return submissions;
+    return submissions.filter((s) => matchesStudentEntry(s, selectedStudentEntry));
+  }, [submissions, selectedStudentEntry]);
+
+  const filteredSubs = studentScopedSubs.filter((s) => {
     if (skillFilter !== 'all' && s.skill !== skillFilter) return false;
     const st = getSubmissionStatus(s);
     if (subStatusFilter !== 'all' && st !== subStatusFilter) return false;
@@ -173,6 +247,12 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
   });
 
   const pendingCount = submissions.filter((s) => getSubmissionStatus(s) === 'pending').length;
+  const scopedPendingCount = studentScopedSubs.filter((s) => getSubmissionStatus(s) === 'pending').length;
+
+  const findStudentKeyForSub = (sub) => {
+    const match = studentDirectory.find((e) => matchesStudentEntry(sub, e));
+    return match ? match.key : 'all';
+  };
 
   const openGradeModal = (sub) => {
     setGradingSub(sub);
@@ -429,21 +509,53 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
           )}
 
           {activeTab === 'submissions' && (
-            <div style={{ display: 'flex', gap: 6 }}>
-              {[
-                { id: 'all', label: `All (${submissions.length})` },
-                { id: 'pending', label: `Pending (${pendingCount})` },
-                { id: 'graded', label: `Graded (${submissions.length - pendingCount})` }
-              ].map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  className={`btn btn-sm ${subStatusFilter === st.id ? 'btn-primary' : 'btn-outline'}`}
-                  onClick={() => setSubStatusFilter(st.id)}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Users size={14} color="#475569" />
+                <select
+                  className="form-control"
+                  aria-label="Filter submissions by student"
+                  style={{ width: 'auto', minWidth: 230, height: 35, padding: '5px 10px', fontSize: 13 }}
+                  value={studentFilter}
+                  onChange={(e) => setStudentFilter(e.target.value)}
                 >
-                  {st.label}
-                </button>
-              ))}
+                  <option value="all">All Students ({submissions.length} submissions)</option>
+                  {studentDirectory.map((st) => (
+                    <option key={st.key} value={st.key}>
+                      {st.name}
+                      {st.studentCode ? ` (${st.studentCode})` : ''}
+                      {st.role === 'teacher' ? ' [Teacher]' : ''} — {st.submissionCount}
+                    </option>
+                  ))}
+                </select>
+                {studentFilter !== 'all' && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    title="Show all students"
+                    onClick={() => setStudentFilter('all')}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: 6 }}>
+                {[
+                  { id: 'all', label: `All (${studentScopedSubs.length})` },
+                  { id: 'pending', label: `Pending (${scopedPendingCount})` },
+                  { id: 'graded', label: `Graded (${studentScopedSubs.length - scopedPendingCount})` }
+                ].map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    className={`btn btn-sm ${subStatusFilter === st.id ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => setSubStatusFilter(st.id)}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -693,8 +805,63 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
 
       {/* TAB 3: SUBMISSIONS */}
       {activeTab === 'submissions' && (
-        <div className="card" style={{ overflowX: 'auto' }}>
-          <table className="data-table">
+        <>
+          {selectedStudentEntry && (() => {
+            const numericBands = studentScopedSubs
+              .map((s) => s.teacherGrade?.band ?? s.autoScore?.band)
+              .filter((b) => b !== null && b !== undefined && !Number.isNaN(Number(b)))
+              .map(Number);
+            const avgBand =
+              numericBands.length > 0
+                ? (numericBands.reduce((a, b) => a + b, 0) / numericBands.length).toFixed(1)
+                : null;
+            return (
+              <div
+                className="card"
+                style={{
+                  marginBottom: 14,
+                  padding: '12px 16px',
+                  background: '#f0fdfa',
+                  borderColor: '#99f6e4',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap'
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 15, color: 'var(--navy)' }}>
+                      Viewing submissions for: {selectedStudentEntry.name}
+                    </strong>
+                    {selectedStudentEntry.studentCode && (
+                      <span className="badge badge-neutral">{selectedStudentEntry.studentCode}</span>
+                    )}
+                    {selectedStudentEntry.email && (
+                      <span style={{ fontSize: 12.5, color: '#475569' }}>{selectedStudentEntry.email}</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#0f766e', marginTop: 4, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                    <span><strong>{studentScopedSubs.length}</strong> total submissions</span>
+                    <span><strong>{scopedPendingCount}</strong> pending review</span>
+                    <span><strong>{studentScopedSubs.length - scopedPendingCount}</strong> graded</span>
+                    {avgBand !== null && <span>Average Band: <strong>{avgBand}</strong></span>}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setStudentFilter('all')}
+                >
+                  Show All Students
+                </button>
+              </div>
+            );
+          })()}
+
+          <div className="card" style={{ overflowX: 'auto' }}>
+            <table className="data-table">
             <thead>
               <tr>
                 <th>Student</th>
@@ -721,7 +888,29 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                   return (
                     <tr key={sub.id}>
                       <td>
-                        <strong>{sub.studentName}</strong>
+                        <button
+                          type="button"
+                          title="Click to view all submissions by this student"
+                          onClick={() => {
+                            const key = findStudentKeyForSub(sub);
+                            if (key !== 'all') setStudentFilter(key);
+                          }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            color: 'var(--navy)',
+                            fontWeight: 700,
+                            fontSize: 14,
+                            textDecoration: 'underline',
+                            textDecorationColor: '#cbd5e1',
+                            textUnderlineOffset: 3
+                          }}
+                        >
+                          {sub.studentName}
+                        </button>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           {new Date(sub.submittedAt).toLocaleString('en-GB')}
                         </div>
@@ -816,6 +1005,7 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {/* TAB 4: ACCOUNTS & SETTINGS */}
@@ -897,7 +1087,11 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                   </tr>
                 </thead>
                 <tbody>
-                  {accounts.map((acc) => (
+                  {accounts.map((acc) => {
+                    const accSubCount = submissions.filter((s) =>
+                      matchesStudentEntry(s, { userId: acc.id, email: acc.email, name: acc.name })
+                    ).length;
+                    return (
                     <tr key={acc.id}>
                       <td><strong>{acc.name}</strong>{acc.id === user.id ? ' (You)' : ''}</td>
                       <td>{acc.email}</td>
@@ -909,6 +1103,21 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                       <td>{acc.studentCode || '—'}</td>
                       <td>{new Date(acc.createdAt).toLocaleDateString('en-GB')}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {(acc.role === 'student' || accSubCount > 0) && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ marginRight: 6 }}
+                            onClick={() => {
+                              setStudentFilter(acc.id);
+                              setSkillFilter('all');
+                              setSubStatusFilter('all');
+                              setActiveTab('submissions');
+                            }}
+                          >
+                            <Inbox size={13} /> Submissions ({accSubCount})
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
@@ -936,7 +1145,8 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
