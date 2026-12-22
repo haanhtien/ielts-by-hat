@@ -34,6 +34,13 @@ import {
   formatTestShortDate
 } from '../utils/testSort.js';
 import {
+  inferWritingTaskNumber,
+  getCriteriaDefsForTask,
+  computeTaskBandFromCriteria,
+  computeOverallWritingBand,
+  sanitizeTaskScoresForSave
+} from '../utils/writingScoring.js';
+import {
   fetchTests,
   fetchSubmissions,
   fetchGroups,
@@ -114,6 +121,7 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
   const [gradeStatus, setGradeStatus] = useState('graded');
   const [gradeBand, setGradeBand] = useState('');
   const [gradeCriteria, setGradeCriteria] = useState({ tr: '', cc: '', lr: '', gra: '' });
+  const [gradeTaskScores, setGradeTaskScores] = useState({});
   const [gradeAnnotations, setGradeAnnotations] = useState({});
   const [gradeFeedback, setGradeFeedback] = useState('');
   const [gradeTaskFeedbacks, setGradeTaskFeedbacks] = useState({});
@@ -254,6 +262,34 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
     return match ? match.key : 'all';
   };
 
+  const getWritingTaskDescriptors = (sub) => {
+    if (!sub || sub.skill !== 'writing') return [];
+    const matchedTest = tests.find((t) => t.id === sub.testId);
+    const promptList =
+      sub.resources?.writingPrompts?.length > 0
+        ? sub.resources.writingPrompts
+        : matchedTest?.tasks || [];
+    const ids = [];
+    promptList.forEach((p) => {
+      if (p?.id && !ids.includes(p.id)) ids.push(p.id);
+    });
+    Object.keys(sub.answers || {}).forEach((id) => {
+      if (!ids.includes(id)) ids.push(id);
+    });
+    return ids.map((id, idx) => {
+      const promptObj = promptList.find((p) => p.id === id);
+      const refObj = (sub.sampleReferences || []).find((s) => s.id === id);
+      const title = promptObj?.title || refObj?.title || `Writing Task ${idx + 1}`;
+      return {
+        id,
+        title,
+        taskNumber: inferWritingTaskNumber(promptObj || refObj, id, idx),
+        promptObj,
+        refObj
+      };
+    });
+  };
+
   const openGradeModal = (sub) => {
     setGradingSub(sub);
     setGradeStatus('graded');
@@ -264,6 +300,45 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
       lr: sub.teacherGrade?.criteria?.lr ?? '',
       gra: sub.teacherGrade?.criteria?.gra ?? ''
     });
+
+    // Load per-task Writing scores (backward-compatible with older single-criteria submissions)
+    const initialTaskScores = {};
+    if (sub.skill === 'writing') {
+      const descs = getWritingTaskDescriptors(sub);
+      const savedMap = sub.teacherGrade?.taskScores || {};
+      descs.forEach((d, idx) => {
+        const saved = savedMap[d.id];
+        if (saved) {
+          initialTaskScores[d.id] = {
+            band: saved.band ?? '',
+            criteria: {
+              tr: saved.criteria?.tr ?? '',
+              cc: saved.criteria?.cc ?? '',
+              lr: saved.criteria?.lr ?? '',
+              gra: saved.criteria?.gra ?? ''
+            }
+          };
+        } else if (idx === 0 && Object.keys(savedMap).length === 0 && sub.teacherGrade?.criteria && descs.length === 1) {
+          // Single-task legacy submission: migrate its shared criteria cleanly to that task
+          initialTaskScores[d.id] = {
+            band: sub.teacherGrade?.band ?? '',
+            criteria: {
+              tr: sub.teacherGrade.criteria.tr ?? '',
+              cc: sub.teacherGrade.criteria.cc ?? '',
+              lr: sub.teacherGrade.criteria.lr ?? '',
+              gra: sub.teacherGrade.criteria.gra ?? ''
+            }
+          };
+        } else {
+          initialTaskScores[d.id] = {
+            band: '',
+            criteria: { tr: '', cc: '', lr: '', gra: '' }
+          };
+        }
+      });
+    }
+    setGradeTaskScores(initialTaskScores);
+
     setGradeAnnotations(JSON.parse(JSON.stringify(sub.teacherGrade?.writingAnnotations || {})));
     const existingTaskFbs = JSON.parse(JSON.stringify(sub.teacherGrade?.taskFeedbacks || {}));
     // Backward-compatible: if an older Writing submission only had shared feedback, show it on the first task
@@ -280,6 +355,45 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
     }
     setGradeTaskFeedbacks(existingTaskFbs);
     setGradeFeedback(sub.skill === 'writing' ? '' : sub.teacherGrade?.feedback || '');
+  };
+
+  const handleWritingTaskCriterionChange = (taskId, critKey, value) => {
+    const descs = getWritingTaskDescriptors(gradingSub);
+    const currentTask = gradeTaskScores[taskId] || { band: '', criteria: { tr: '', cc: '', lr: '', gra: '' } };
+    const nextCriteria = { ...(currentTask.criteria || {}), [critKey]: value };
+    const autoTaskBand = computeTaskBandFromCriteria(nextCriteria);
+    const nextTaskScores = {
+      ...gradeTaskScores,
+      [taskId]: {
+        ...currentTask,
+        criteria: nextCriteria,
+        band: autoTaskBand !== null ? String(autoTaskBand) : currentTask.band
+      }
+    };
+    setGradeTaskScores(nextTaskScores);
+
+    const calc = computeOverallWritingBand(descs, nextTaskScores);
+    if (calc.overall !== null) {
+      setGradeBand(String(calc.overall));
+    }
+  };
+
+  const handleWritingTaskBandChange = (taskId, value) => {
+    const descs = getWritingTaskDescriptors(gradingSub);
+    const currentTask = gradeTaskScores[taskId] || { band: '', criteria: { tr: '', cc: '', lr: '', gra: '' } };
+    const nextTaskScores = {
+      ...gradeTaskScores,
+      [taskId]: {
+        ...currentTask,
+        band: value
+      }
+    };
+    setGradeTaskScores(nextTaskScores);
+
+    const calc = computeOverallWritingBand(descs, nextTaskScores);
+    if (calc.overall !== null) {
+      setGradeBand(String(calc.overall));
+    }
   };
 
   const handleQuickStatusToggle = async (sub, nextStatus) => {
@@ -307,7 +421,10 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
     e.preventDefault();
     setSavingGrade(true);
     try {
-      const hasCriteria = Object.values(gradeCriteria).some((v) => v !== '');
+      const isWriting = gradingSub.skill === 'writing';
+      const descs = isWriting ? getWritingTaskDescriptors(gradingSub) : [];
+      const sanitizedTaskScores = isWriting ? sanitizeTaskScoresForSave(gradeTaskScores, descs) : null;
+      const hasCriteria = !isWriting && Object.values(gradeCriteria).some((v) => v !== '');
       await gradeSubmission(gradingSub.id, {
         status: gradeStatus,
         band: gradeBand === '' ? null : Number(gradeBand),
@@ -319,9 +436,10 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
               gra: gradeCriteria.gra !== '' ? Number(gradeCriteria.gra) : null
             }
           : null,
-        writingAnnotations: gradingSub.skill === 'writing' ? gradeAnnotations : null,
-        taskFeedbacks: gradingSub.skill === 'writing' ? gradeTaskFeedbacks : null,
-        feedback: gradingSub.skill === 'writing' ? '' : gradeFeedback
+        taskScores: isWriting ? sanitizedTaskScores : null,
+        writingAnnotations: isWriting ? gradeAnnotations : null,
+        taskFeedbacks: isWriting ? gradeTaskFeedbacks : null,
+        feedback: isWriting ? '' : gradeFeedback
       });
       setGradingSub(null);
       await loadData();
@@ -1510,6 +1628,69 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                               style={{
                                 marginTop: -8,
                                 marginBottom: 12,
+                                padding: '12px 14px',
+                                background: '#f0fdfa',
+                                border: '1px solid #99f6e4',
+                                borderRadius: 8
+                              }}
+                            >
+                              {(() => {
+                                const taskNum = inferWritingTaskNumber(promptObj || refObj, tId, i);
+                                const critDefs = getCriteriaDefsForTask(taskNum);
+                                const tScore = gradeTaskScores[tId] || { band: '', criteria: { tr: '', cc: '', lr: '', gra: '' } };
+                                const weightLabel = taskIds.length >= 2 ? (taskNum === 2 ? 'Weight: 2/3' : 'Weight: 1/3') : 'Single Task (100%)';
+                                return (
+                                  <>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                                      <strong style={{ fontSize: 13, color: '#0f766e' }}>
+                                        Score — {refTitle}
+                                      </strong>
+                                      <span className="badge badge-practice" style={{ fontSize: 11.5 }}>
+                                        {weightLabel}
+                                      </span>
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8, alignItems: 'end' }}>
+                                      {critDefs.map((c) => (
+                                        <div key={c.key} className="form-group" style={{ marginBottom: 0 }}>
+                                          <label style={{ fontSize: 11.5 }}>{c.label}</label>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={9}
+                                            step={0.5}
+                                            className="form-control"
+                                            style={{ background: '#fff' }}
+                                            placeholder="0.0 – 9.0"
+                                            value={tScore.criteria?.[c.key] ?? ''}
+                                            onChange={(e) => handleWritingTaskCriterionChange(tId, c.key, e.target.value)}
+                                          />
+                                        </div>
+                                      ))}
+                                      <div className="form-group" style={{ marginBottom: 0 }}>
+                                        <label style={{ fontSize: 11.5, color: 'var(--navy)', fontWeight: 800 }}>
+                                          Task {taskNum} Band
+                                        </label>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={9}
+                                          step={0.5}
+                                          className="form-control"
+                                          style={{ background: '#fff', fontWeight: 800, borderColor: '#0f766e', color: 'var(--navy)' }}
+                                          placeholder="Auto / Manual"
+                                          value={tScore.band ?? ''}
+                                          onChange={(e) => handleWritingTaskBandChange(tId, e.target.value)}
+                                        />
+                                      </div>
+                                    </div>
+                                  </>
+                                );
+                              })()}
+                            </div>
+
+                            <div
+                              style={{
+                                marginBottom: 12,
                                 padding: '10px 14px',
                                 background: '#eff6ff',
                                 border: '1px solid #bfdbfe',
@@ -1582,35 +1763,52 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
 
               {/* Teacher Scoring Form */}
               <form onSubmit={handleSaveGrade} style={{ borderTop: '1px solid var(--border)', paddingTop: 16 }}>
-                {gradingSub.skill === 'writing' && (
-                  <div style={{ marginBottom: 14 }}>
-                    <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--navy)', marginBottom: 8 }}>
-                      IELTS Writing 4 Criteria (entering all 4 auto-calculates Overall Band):
-                    </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-                      {[
-                        { key: 'tr', label: 'Task Response (TR)' },
-                        { key: 'cc', label: 'Coherence (CC)' },
-                        { key: 'lr', label: 'Lexical Resource (LR)' },
-                        { key: 'gra', label: 'Grammar (GRA)' }
-                      ].map((c) => (
-                        <div key={c.key} className="form-group" style={{ marginBottom: 0 }}>
-                          <label style={{ fontSize: 12 }}>{c.label}</label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={9}
-                            step={0.5}
-                            className="form-control"
-                            placeholder="e.g. 7.0"
-                            value={gradeCriteria[c.key]}
-                            onChange={(e) => handleCriterionChange(c.key, e.target.value)}
-                          />
+                {gradingSub.skill === 'writing' && (() => {
+                  const descs = getWritingTaskDescriptors(gradingSub);
+                  const calc = computeOverallWritingBand(descs, gradeTaskScores);
+                  return (
+                    <div
+                      style={{
+                        marginBottom: 14,
+                        padding: '12px 14px',
+                        background: '#f8fafc',
+                        border: '1.5px solid #cbd5e1',
+                        borderRadius: 10
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--navy)' }}>
+                            Official IELTS Writing Overall Calculation
+                          </div>
+                          <div style={{ fontSize: 12.5, color: '#475569', marginTop: 3 }}>
+                            {calc.formula}
+                          </div>
                         </div>
-                      ))}
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                          {!calc.isSingleTask && (
+                            <>
+                              <span className="badge badge-neutral" style={{ padding: '5px 10px' }}>
+                                Task 1 (1/3): {calc.task1Band !== null ? `Band ${Number(calc.task1Band).toFixed(1)}` : '—'}
+                              </span>
+                              <span className="badge badge-neutral" style={{ padding: '5px 10px' }}>
+                                Task 2 (2/3): {calc.task2Band !== null ? `Band ${Number(calc.task2Band).toFixed(1)}` : '—'}
+                              </span>
+                            </>
+                          )}
+                          {calc.overall !== null && (
+                            <span
+                              className="badge"
+                              style={{ background: '#0f2942', color: '#fff', padding: '5px 12px', fontSize: 13 }}
+                            >
+                              Auto Overall: Band {calc.overall.toFixed(1)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="form-row">
                   <div className="form-group">
@@ -1652,19 +1850,16 @@ export default function TeacherDashboard({ user, teacherInviteCode, onInviteCode
                       type="button"
                       className="btn btn-outline"
                       onClick={() => {
-                        const criteriaObj = {
-                          tr: gradeCriteria.tr !== '' ? Number(gradeCriteria.tr) : null,
-                          cc: gradeCriteria.cc !== '' ? Number(gradeCriteria.cc) : null,
-                          lr: gradeCriteria.lr !== '' ? Number(gradeCriteria.lr) : null,
-                          gra: gradeCriteria.gra !== '' ? Number(gradeCriteria.gra) : null
-                        };
+                        const descs = getWritingTaskDescriptors(gradingSub);
+                        const sanitizedTaskScores = sanitizeTaskScoresForSave(gradeTaskScores, descs);
                         const previewSub = {
                           ...gradingSub,
                           teacherGrade: {
                             ...(gradingSub.teacherGrade || {}),
                             status: gradeStatus,
                             band: gradeBand !== '' ? Number(gradeBand) : null,
-                            criteria: Object.values(criteriaObj).some((v) => v !== null) ? criteriaObj : null,
+                            criteria: null,
+                            taskScores: sanitizedTaskScores,
                             feedback: '',
                             taskFeedbacks: gradeTaskFeedbacks,
                             writingAnnotations: gradeAnnotations

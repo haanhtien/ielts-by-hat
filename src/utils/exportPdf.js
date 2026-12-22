@@ -1,6 +1,7 @@
 import { getPartGroups, getQuestionTypeMeta } from '../questionTypes.js';
 import { isGoogleDriveUrl, resolveDirectDownloadUrl, resolveImageUrl } from './media.js';
 import { toRenderableRichHtml } from './richText.js';
+import { inferWritingTaskNumber, getCriteriaDefsForTask } from './writingScoring.js';
 
 const CRITERIA_META = {
   GRA: { label: 'Grammar (GRA)', bg: '#fecdd3', border: '#e11d48', text: '#881337' },
@@ -644,6 +645,36 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
       const wc = countWords(essayStr);
       const taskAnns = includeGrading ? teacherGrade?.writingAnnotations?.[taskId] || [] : [];
       const taskFb = includeGrading ? String(teacherGrade?.taskFeedbacks?.[taskId] || '').trim() : '';
+      const taskScoreObj = includeGrading ? teacherGrade?.taskScores?.[taskId] || null : null;
+      const taskScoreHtml = (() => {
+        if (!taskScoreObj) return '';
+        const tNum = taskScoreObj.taskNumber || inferWritingTaskNumber(promptObj || sample, taskId, idx);
+        const defs = getCriteriaDefsForTask(tNum);
+        const cells = taskScoreObj.criteria
+          ? defs
+              .filter((c) => taskScoreObj.criteria[c.key] !== null && taskScoreObj.criteria[c.key] !== undefined)
+              .map(
+                (c) => `
+                  <div style="flex:1;min-width:110px;background:#fff;border:1px solid #99f6e4;border-radius:6px;padding:6px 8px;text-align:center;">
+                    <div style="font-size:10px;color:#475569;font-weight:600;">${escapeHtml(c.label)}</div>
+                    <div style="font-size:15px;font-weight:800;color:#0f2942;margin-top:2px;">${Number(taskScoreObj.criteria[c.key]).toFixed(1)}</div>
+                  </div>
+                `
+              )
+              .join('')
+          : '';
+        const hasBand = taskScoreObj.band !== null && taskScoreObj.band !== undefined;
+        if (!cells && !hasBand) return '';
+        return `
+          <div class="pdf-card pdf-no-break" style="margin-top:10px;background:#f0fdfa;border-color:#99f6e4;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:${cells ? '8px' : '0'};">
+              <strong style="font-size:11.5px;color:#0f766e;">${escapeHtml(taskTitle)} — Band Score</strong>
+              ${hasBand ? `<span style="background:#0f2942;color:#fff;padding:3px 9px;border-radius:6px;font-size:11.5px;font-weight:800;">Task ${tNum} Band: ${Number(taskScoreObj.band).toFixed(1)}</span>` : ''}
+            </div>
+            ${cells ? `<div style="display:flex;gap:8px;flex-wrap:wrap;">${cells}</div>` : ''}
+          </div>
+        `;
+      })();
       const taskFeedbackHtml = taskFb
         ? `<div class="pdf-card pdf-no-break" style="margin-top:10px;background:#eff6ff;border-color:#93c5fd;">
              <div style="font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:4px;">Teacher Overall Feedback — ${escapeHtml(taskTitle)}:</div>
@@ -682,6 +713,7 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
                    </div>`
                 : ''
             }
+            ${taskScoreHtml}
             ${taskFeedbackHtml}
             ${
               sample?.sampleAnswer
@@ -699,6 +731,7 @@ export async function exportSubmissionPdf(submission, { includeGrading = true } 
             <div class="pdf-section-title">${escapeHtml(taskTitle)} (${wc} words)</div>
             ${promptBlockHtml}
             <div class="pdf-essay-box">${essayStr ? escapeHtml(essayStr) : '<em>(No essay submitted)</em>'}</div>
+            ${taskScoreHtml}
             ${taskFeedbackHtml}
             ${
               includeGrading && sample?.sampleAnswer

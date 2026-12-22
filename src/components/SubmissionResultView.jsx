@@ -20,6 +20,11 @@ import { fetchTestPaper } from '../api.js';
 import { resolveAudioPlaybackUrl, resolveImageUrl, resolvePdfEmbedUrl } from '../utils/media.js';
 import { toRenderableRichHtml } from '../utils/richText.js';
 import {
+  inferWritingTaskNumber,
+  getCriteriaDefsForTask,
+  computeOverallWritingBand
+} from '../utils/writingScoring.js';
+import {
   exportSubmissionPdf,
   downloadQuestionPaper,
   downloadListeningAudio,
@@ -63,12 +68,18 @@ export default function SubmissionResultView({ submission, onBack }) {
   const hasTaskFeedbacks =
     teacherGrade?.taskFeedbacks &&
     Object.values(teacherGrade.taskFeedbacks).some((v) => String(v || '').trim().length > 0);
+  const hasTaskScores =
+    teacherGrade?.taskScores &&
+    Object.values(teacherGrade.taskScores).some(
+      (ts) => ts && (ts.band !== null && ts.band !== undefined || (ts.criteria && Object.values(ts.criteria).some((v) => v !== null && v !== undefined)))
+    );
   const hasGradingOrMarks =
     gradingStatus === 'graded' ||
     Boolean(autoScore) ||
     displayBand !== null ||
     Boolean(teacherGrade?.feedback) ||
     Boolean(hasTaskFeedbacks) ||
+    Boolean(hasTaskScores) ||
     Boolean(hasWritingAnnotations);
 
   const fallbackTranscriptText =
@@ -396,11 +407,54 @@ export default function SubmissionResultView({ submission, onBack }) {
           if (!orderedIds.includes(id)) orderedIds.push(id);
         });
 
+        const taskDescriptors = orderedIds.map((id, idx) => {
+          const promptObj = promptList.find((p) => p.id === id);
+          const sample = sampleReferences.find((s) => s.id === id);
+          const title = promptObj?.title || sample?.title || `Writing Task ${idx + 1}`;
+          return {
+            id,
+            title,
+            taskNumber: inferWritingTaskNumber(promptObj || sample, id, idx)
+          };
+        });
+        const writingOverallCalc = teacherGrade?.taskScores
+          ? computeOverallWritingBand(taskDescriptors, teacherGrade.taskScores)
+          : null;
+
         return (
           <div className="card card-pad" style={{ marginBottom: 20 }}>
             <h3 style={{ margin: '0 0 14px 0', color: 'var(--navy)' }}>
               Submitted Essays &amp; Teacher Suggestions
             </h3>
+
+            {writingOverallCalc && !writingOverallCalc.isSingleTask && (writingOverallCalc.task1Band !== null || writingOverallCalc.task2Band !== null) && (
+              <div
+                style={{
+                  marginBottom: 16,
+                  padding: '10px 14px',
+                  background: '#f0fdfa',
+                  border: '1px solid #99f6e4',
+                  borderRadius: 8,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  fontSize: 13
+                }}
+              >
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <strong style={{ color: '#0f766e' }}>IELTS Writing Score Breakdown:</strong>
+                  <span>Task 1 (1/3): <strong>{writingOverallCalc.task1Band !== null ? `Band ${Number(writingOverallCalc.task1Band).toFixed(1)}` : '—'}</strong></span>
+                  <span>Task 2 (2/3): <strong>{writingOverallCalc.task2Band !== null ? `Band ${Number(writingOverallCalc.task2Band).toFixed(1)}` : '—'}</strong></span>
+                </div>
+                {writingOverallCalc.overall !== null && (
+                  <span style={{ color: '#0f2942', fontWeight: 700, fontSize: 12.5 }}>
+                    {writingOverallCalc.formula}
+                  </span>
+                )}
+              </div>
+            )}
 
             {isDirectPdfWriting && (
               <details style={{ marginBottom: 16 }}>
@@ -452,6 +506,53 @@ export default function SubmissionResultView({ submission, onBack }) {
                     annotations={taskAnns}
                     editable={false}
                   />
+                  {(() => {
+                    const tScore = teacherGrade?.taskScores?.[taskId];
+                    if (!tScore) return null;
+                    const taskNum = tScore.taskNumber || inferWritingTaskNumber(promptObj || sample, taskId, idx);
+                    const critDefs = getCriteriaDefsForTask(taskNum);
+                    const hasCrit =
+                      tScore.criteria &&
+                      critDefs.some((c) => tScore.criteria[c.key] !== null && tScore.criteria[c.key] !== undefined);
+                    if (!hasCrit && (tScore.band === null || tScore.band === undefined)) return null;
+                    return (
+                      <div
+                        style={{
+                          marginTop: -6,
+                          marginBottom: 12,
+                          padding: '12px 14px',
+                          background: '#f0fdfa',
+                          border: '1px solid #99f6e4',
+                          borderRadius: 8
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: hasCrit ? 10 : 0 }}>
+                          <strong style={{ fontSize: 13.5, color: '#0f766e' }}>
+                            {taskTitle} — Band Evaluation
+                          </strong>
+                          {tScore.band !== null && tScore.band !== undefined && (
+                            <span className="badge" style={{ background: '#0f2942', color: '#fff', padding: '4px 10px', fontSize: 12.5 }}>
+                              Task {taskNum} Band: {Number(tScore.band).toFixed(1)}
+                            </span>
+                          )}
+                        </div>
+                        {hasCrit && (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
+                            {critDefs.map((c) => {
+                              const val = tScore.criteria[c.key];
+                              if (val === null || val === undefined) return null;
+                              return (
+                                <div key={c.key} style={{ background: '#fff', border: '1px solid #99f6e4', borderRadius: 6, padding: '7px 10px', textAlign: 'center' }}>
+                                  <div style={{ fontSize: 11, color: '#475569', fontWeight: 600 }}>{c.label}</div>
+                                  <div style={{ fontSize: 18, fontWeight: 800, color: '#0f2942', marginTop: 2 }}>{Number(val).toFixed(1)}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {teacherGrade?.taskFeedbacks?.[taskId]?.trim() && (
                     <div
                       style={{

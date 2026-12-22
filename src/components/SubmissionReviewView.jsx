@@ -19,6 +19,7 @@ import { fetchTestPaper } from '../api.js';
 import { getPartGroups, getPartQuestions, extractOptionCode } from '../questionTypes.js';
 import { resolveAudioPlaybackUrl, resolveImageUrl } from '../utils/media.js';
 import { toRenderableRichHtml } from '../utils/richText.js';
+import { inferWritingTaskNumber, getCriteriaDefsForTask } from '../utils/writingScoring.js';
 
 function formatDuration(sec) {
   const m = Math.floor((sec || 0) / 60);
@@ -1062,6 +1063,53 @@ export default function SubmissionReviewView({ submission, onClose }) {
                         annotations={taskAnns}
                         editable={false}
                       />
+
+                      {(() => {
+                        const tScore = teacherGrade?.taskScores?.[activeTask.id];
+                        if (!tScore) return null;
+                        const taskNum = tScore.taskNumber || inferWritingTaskNumber(activeTask, activeTask.id, taskIdx);
+                        const critDefs = getCriteriaDefsForTask(taskNum);
+                        const hasCrit =
+                          tScore.criteria &&
+                          critDefs.some((c) => tScore.criteria[c.key] !== null && tScore.criteria[c.key] !== undefined);
+                        if (!hasCrit && (tScore.band === null || tScore.band === undefined)) return null;
+                        return (
+                          <div
+                            style={{
+                              marginBottom: 14,
+                              padding: '12px 14px',
+                              background: '#f0fdfa',
+                              border: '1px solid #99f6e4',
+                              borderRadius: 8
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: hasCrit ? 8 : 0 }}>
+                              <strong style={{ fontSize: 13.5, color: '#0f766e' }}>
+                                {activeTask.title} — Band Score
+                              </strong>
+                              {tScore.band !== null && tScore.band !== undefined && (
+                                <span className="badge" style={{ background: '#0f2942', color: '#fff', padding: '4px 10px' }}>
+                                  Band {Number(tScore.band).toFixed(1)}
+                                </span>
+                              )}
+                            </div>
+                            {hasCrit && (
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
+                                {critDefs.map((c) => {
+                                  const val = tScore.criteria[c.key];
+                                  if (val === null || val === undefined) return null;
+                                  return (
+                                    <div key={c.key} style={{ background: '#fff', border: '1px solid #99f6e4', borderRadius: 6, padding: '6px 8px', textAlign: 'center' }}>
+                                      <div style={{ fontSize: 11, color: '#475569', fontWeight: 600 }}>{c.label}</div>
+                                      <div style={{ fontSize: 17, fontWeight: 800, color: '#0f2942', marginTop: 2 }}>{Number(val).toFixed(1)}</div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {teacherGrade?.taskFeedbacks?.[activeTask.id]?.trim() && (
                         <div
